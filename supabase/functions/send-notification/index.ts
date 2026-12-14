@@ -1,4 +1,3 @@
-
 import {
     createClient,
     type SupabaseClient,
@@ -20,7 +19,8 @@ const reply = (body: unknown, status = 200) =>
         },
     });
 
-const EMAIL_SUBJECT = 'Confirmación de inscripción · Sagunto Padel Cup';
+const EMAIL_SUBJECT =
+    'Confirmación de inscripción · Sagunto Padel Cup';
 
 function escapeHtml(value: unknown): string {
     return String(value ?? '').replace(/[&<>"']/g, (character) => ({
@@ -45,14 +45,14 @@ Deno.serve(async (req) => {
     }
 
     let notificationId: string | null = null;
-
-    // Se declara el tipo explícitamente para evitar que TypeScript
-    // infiera los resultados de Supabase como never.
     let db: SupabaseClient | null = null;
 
     try {
         const body = await req.json();
-        notificationId = String(body.notification_id ?? '').trim();
+
+        notificationId = String(
+            body.notification_id ?? '',
+        ).trim();
 
         if (!notificationId) {
             return reply({
@@ -64,7 +64,8 @@ Deno.serve(async (req) => {
         const url = Deno.env.get('SUPABASE_URL');
         const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
         const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-        const authorization = req.headers.get('Authorization') ?? '';
+        const authorization =
+            req.headers.get('Authorization') ?? '';
 
         if (!url || !serviceKey || !anonKey) {
             throw new Error(
@@ -79,8 +80,8 @@ Deno.serve(async (req) => {
             }, 401);
         }
 
-        // Las llamadas internas utilizan service_role.
-        // Los reintentos desde el panel requieren un administrador autenticado.
+        // La función admite llamadas internas con service_role y reintentos
+        // desde el panel, siempre que el usuario autenticado sea administrador.
         if (authorization !== `Bearer ${serviceKey}`) {
             const userClient = createClient(url, anonKey, {
                 global: {
@@ -121,16 +122,14 @@ Deno.serve(async (req) => {
 
         db = createClient(url, serviceKey);
 
-        // -------------------------------------------------
-        // 1. RECUPERAR NOTIFICACIÓN
-        // -------------------------------------------------
-
         const {
             data: notification,
             error: notificationError,
         } = await db
             .from('notifications')
-            .select('id, registration_id, player_id, channel, recipient')
+            .select(
+                'id, registration_id, player_id, channel, recipient',
+            )
             .eq('id', notificationId)
             .single();
 
@@ -141,17 +140,14 @@ Deno.serve(async (req) => {
             }, 404);
         }
 
-        // Solo se permite el canal email.
+        // WhatsApp y cualquier otro canal quedan expresamente rechazados.
         if (notification.channel !== 'email') {
             return reply({
                 success: false,
-                error: 'Esta aplicación solo permite notificaciones por email.',
+                error:
+                    'Esta aplicación solo permite notificaciones por email.',
             }, 400);
         }
-
-        // -------------------------------------------------
-        // 2. RECUPERAR INSCRIPCIÓN
-        // -------------------------------------------------
 
         const {
             data: registration,
@@ -170,16 +166,14 @@ Deno.serve(async (req) => {
             );
         }
 
-        // -------------------------------------------------
-        // 3. RECUPERAR JUGADOR
-        // -------------------------------------------------
-
         const {
             data: player,
             error: playerError,
         } = await db
             .from('players')
-            .select('id, full_name, email, player_number')
+            .select(
+                'id, full_name, email, player_number',
+            )
             .eq('id', notification.player_id)
             .eq('registration_id', registration.id)
             .single();
@@ -190,28 +184,24 @@ Deno.serve(async (req) => {
             );
         }
 
-        // -------------------------------------------------
-        // 4. VALIDAR DESTINATARIO
-        // -------------------------------------------------
-
-        // Cada jugador recibe el correo en su propia dirección.
+        // El destinatario se toma del registro del jugador, no de una dirección
+        // enviada por el navegador. Así cada jugador recibe su propio mensaje.
         const recipient = String(player.email ?? '')
             .trim()
             .toLowerCase();
 
-        const recordedRecipient = String(notification.recipient ?? '')
-            .trim()
-            .toLowerCase();
+        const recordedRecipient = String(
+            notification.recipient ?? '',
+        ).trim().toLowerCase();
 
-        if (!recipient || recipient !== recordedRecipient) {
+        if (
+            !recipient ||
+            recipient !== recordedRecipient
+        ) {
             throw new Error(
                 'El destinatario de la notificación no coincide con el email del jugador.',
             );
         }
-
-        // -------------------------------------------------
-        // 5. CONFIGURACIÓN RESEND
-        // -------------------------------------------------
 
         const apiKey = Deno.env.get('RESEND_API_KEY');
         const from = Deno.env.get('RESEND_FROM_EMAIL');
@@ -222,17 +212,25 @@ Deno.serve(async (req) => {
             );
         }
 
-        // -------------------------------------------------
-        // 6. PREPARAR CONTENIDO
-        // -------------------------------------------------
+        const playerName = String(
+            player.full_name ?? '',
+        ).trim();
 
-        const playerName = String(player.full_name ?? '').trim();
         const registrationCode = String(
             registration.registration_code ?? '',
         );
-        const category = String(registration.category ?? '');
-        const mealPlayers = Number(registration.meal_players ?? 0);
-        const mealGuests = Number(registration.meal_guests ?? 0);
+
+        const category = String(
+            registration.category ?? '',
+        );
+
+        const mealPlayers = Number(
+            registration.meal_players ?? 0,
+        );
+
+        const mealGuests = Number(
+            registration.meal_guests ?? 0,
+        );
 
         const text = [
             `Hola ${playerName}:`,
@@ -240,6 +238,7 @@ Deno.serve(async (req) => {
             'Hemos recibido correctamente tus datos para la 3.ª prueba de Sagunto Padel Cup.',
             '',
             `Código de inscripción: ${registrationCode}`,
+            `Tu pareja: ${playerName}`,
             `Categoría: ${category}`,
             `Comida reservada para la pareja: ${mealPlayers} jugador(es)`,
             `Acompañantes con comida: ${mealGuests}`,
@@ -253,65 +252,25 @@ Deno.serve(async (req) => {
         ].join('\n');
 
         const html = `
-            <div style="
-                font-family:Arial,sans-serif;
-                line-height:1.6;
-                color:#0D1B2A;
-                max-width:600px;
-                margin:0 auto;
-            ">
-                <h1 style="font-size:22px">
-                    Inscripción recibida
-                </h1>
-
-                <p>Hola ${escapeHtml(playerName)}:</p>
-
-                <p>
-                    Hemos recibido correctamente tus datos para la
-                    3.ª prueba de Sagunto Padel Cup.
-                </p>
-
-                <p>
-                    <strong>Código de inscripción:</strong>
-                    ${escapeHtml(registrationCode)}
-                    <br>
-
-                    <strong>Categoría:</strong>
-                    ${escapeHtml(category)}
-                    <br>
-
-                    <strong>Comida reservada para la pareja:</strong>
-                    ${mealPlayers} jugador(es)
-                    <br>
-
-                    <strong>Acompañantes con comida:</strong>
-                    ${mealGuests}
-                    <br>
-
-                    <strong>Fecha:</strong>
-                    sábado 23 de enero de 2027
-                    <br>
-
-                    <strong>Club:</strong>
-                    El Rincón del Pádel, Canet d'en Berenguer.
-                </p>
-
-                <p>
-                    El pago de la inscripción y de la comida reservada
-                    se realizará presencialmente en la mesa del juez árbitro.
-                </p>
-
-                <p>
-                    ¡Nos vemos en las pistas!
-                    <br>
-                    <strong>Sagunto Padel Cup</strong>
-                </p>
-            </div>
-        `;
-
-        // -------------------------------------------------
-        // 7. ENVIAR EMAIL CON RESEND
-        // -------------------------------------------------
+      <div style="font-family:Arial,sans-serif;line-height:1.6;color:#0D1B2A;max-width:600px;margin:0 auto">
+        <h1 style="font-size:22px">Inscripción recibida</h1>
+        <p>Hola ${escapeHtml(playerName)}:</p>
+        <p>Hemos recibido correctamente tus datos para la 3.ª prueba de Sagunto Padel Cup.</p>
+        <p>
+          <strong>Código de inscripción:</strong> ${escapeHtml(registrationCode)}<br>
+          <strong>Categoría:</strong> ${escapeHtml(category)}<br>
+          <strong>Comida reservada para la pareja:</strong> ${mealPlayers} jugador(es)<br>
+          <strong>Acompañantes con comida:</strong> ${mealGuests}<br>
+          <strong>Fecha:</strong> sábado 23 de enero de 2027<br>
+          <strong>Club:</strong> El Rincón del Pádel, Canet d'en Berenguer.
+        </p>
+        <p>El pago de la inscripción y de la comida reservada se realizará presencialmente en la mesa del juez árbitro.</p>
+        <p>
+          ¡Nos vemos en las pistas!<br>
+          <strong>Sagunto Padel Cup</strong>
+        </p>
+      </div>
+    `;
 
         const resendResponse = await fetch(
             'https://api.resend.com/emails',
@@ -343,11 +302,9 @@ Deno.serve(async (req) => {
             );
         }
 
-        // -------------------------------------------------
-        // 8. ACTUALIZAR ESTADO
-        // -------------------------------------------------
-
-        const { error: updateError } = await db
+        const {
+            error: updateError,
+        } = await db
             .from('notifications')
             .update({
                 status: 'sent',
@@ -367,7 +324,6 @@ Deno.serve(async (req) => {
             success: true,
             provider_message_id: resendData.id ?? null,
         });
-
     } catch (error) {
         const message = error instanceof Error
             ? error.message
@@ -378,9 +334,8 @@ Deno.serve(async (req) => {
             message,
         );
 
-        // Si falla el envío, dejamos constancia para poder reintentar.
         if (db && notificationId) {
-            const { error: updateError } = await db
+            await db
                 .from('notifications')
                 .update({
                     status: 'error',
@@ -388,13 +343,6 @@ Deno.serve(async (req) => {
                     updated_at: new Date().toISOString(),
                 })
                 .eq('id', notificationId);
-
-            if (updateError) {
-                console.error(
-                    'No se pudo actualizar el estado de la notificación:',
-                    updateError.message,
-                );
-            }
         }
 
         return reply({

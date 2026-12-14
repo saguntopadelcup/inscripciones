@@ -1,4 +1,3 @@
-
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 // =====================================================
@@ -22,7 +21,7 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: {
       ...cors,
-      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Type': 'application/json',
     },
   });
 
@@ -54,10 +53,6 @@ type InsertedPlayer = {
   email: string;
 };
 
-// =====================================================
-// UTILIDADES
-// =====================================================
-
 function asRecord(value: unknown): Record<string, unknown> {
   if (
     typeof value === 'object' &&
@@ -69,6 +64,10 @@ function asRecord(value: unknown): Record<string, unknown> {
 
   return {};
 }
+
+// =====================================================
+// UTILIDADES
+// =====================================================
 
 function clean(value: unknown, max = 120): string {
   return String(value ?? '').trim().slice(0, max);
@@ -145,7 +144,10 @@ function validatePlayer(player: PlayerInput) {
 
   if (isMinor) {
     const guardianName = clean(guardian.name);
-    const guardianEmail = clean(guardian.email, 254).toLowerCase();
+    const guardianEmail = clean(
+      guardian.email,
+      254,
+    ).toLowerCase();
     const guardianPhone = clean(guardian.phone, 20);
 
     if (
@@ -225,16 +227,16 @@ Deno.serve(async (req) => {
     // 1. RECIBIR Y VALIDAR SOLICITUD
     // -------------------------------------------------
 
-    const body = asRecord(await req.json());
+    const body = await req.json();
 
     if (
       body.event_slug !== EVENT_SLUG ||
-      typeof body.category !== 'string' ||
       !ALLOWED_CATEGORIES.includes(body.category)
     ) {
       return json({
         success: false,
-        message: 'Los datos de la prueba o la categoría no son válidos.',
+        message:
+          'Los datos de la prueba o la categoría no son válidos.',
       }, 400);
     }
 
@@ -252,35 +254,39 @@ Deno.serve(async (req) => {
     // 2. LIMPIAR DATOS DE LOS JUGADORES
     // -------------------------------------------------
 
-    const players: PlayerInput[] = body.players.map((value: unknown) => {
-      const p = asRecord(value);
+    const players: PlayerInput[] = body.players.map(
+      (value: unknown) => {
+        const p = asRecord(value);
+        const guardian = p.guardian
+          ? asRecord(p.guardian)
+          : null;
 
-      const guardianData = p.guardian
-        ? asRecord(p.guardian)
-        : null;
-
-      return {
-        full_name: clean(p.full_name),
-        email: clean(p.email, 254).toLowerCase(),
-        phone: clean(p.phone, 20),
-        birth_date: clean(p.birth_date, 10),
-
-        privacy_ack: p.privacy_ack === true,
-        image_consent: p.image_consent === true,
-
-        guardian: guardianData
-          ? {
-            name: clean(guardianData.name),
-            email: clean(guardianData.email, 254).toLowerCase(),
-            phone: clean(guardianData.phone, 20),
-            participation_authorized:
-              guardianData.participation_authorized === true,
-            data_consent: guardianData.data_consent === true,
-            image_consent: guardianData.image_consent === true,
-          }
-          : undefined,
-      };
-    });
+        return {
+          full_name: clean(p.full_name),
+          email: clean(p.email, 254).toLowerCase(),
+          phone: clean(p.phone, 20),
+          birth_date: clean(p.birth_date, 10),
+          privacy_ack: p.privacy_ack === true,
+          image_consent: p.image_consent === true,
+          guardian: guardian
+            ? {
+              name: clean(guardian.name),
+              email: clean(
+                guardian.email,
+                254,
+              ).toLowerCase(),
+              phone: clean(guardian.phone, 20),
+              participation_authorized:
+                guardian.participation_authorized === true,
+              data_consent:
+                guardian.data_consent === true,
+              image_consent:
+                guardian.image_consent === true,
+            }
+            : undefined,
+        };
+      },
+    );
 
     // -------------------------------------------------
     // 3. VALIDAR DATOS GENERALES
@@ -299,6 +305,15 @@ Deno.serve(async (req) => {
             'Revisa los datos obligatorios y las confirmaciones de privacidad de ambos jugadores.',
         }, 400);
       }
+    }
+
+    // Evitar que ambos jugadores usen el mismo correo.
+    if (players[0].email === players[1].email) {
+      return json({
+        success: false,
+        message:
+          'Cada jugador debe facilitar una dirección de correo electrónico diferente.',
+      }, 400);
     }
 
     // -------------------------------------------------
@@ -332,8 +347,9 @@ Deno.serve(async (req) => {
     // 6. CANAL ÚNICO DE CONFIRMACIÓN: EMAIL
     // -------------------------------------------------
 
-    // Cada jugador recibirá su propio correo electrónico.
-    // No se acepta ningún canal alternativo desde el navegador.
+    // La confirmación se envía individualmente a la dirección
+    // que ha facilitado cada jugador. No se acepta un canal desde
+    // el navegador para impedir activar otros proveedores.
 
     // -------------------------------------------------
     // 7. CONECTAR CON SUPABASE
@@ -372,6 +388,50 @@ Deno.serve(async (req) => {
     }
 
     // -------------------------------------------------
+    // 8B. CONSUMIR LAS DOS VERIFICACIONES DE EMAIL
+    // -------------------------------------------------
+
+    const verificationIds = body.email_verification_ids;
+
+    if (
+      !Array.isArray(verificationIds) ||
+      verificationIds.length !== 2 ||
+      verificationIds.some(
+        (id: unknown) => typeof id !== 'string',
+      )
+    ) {
+      return json({
+        success: false,
+        message:
+          'Debes verificar el correo electrónico de ambos jugadores.',
+      }, 400);
+    }
+
+    const {
+      data: emailsVerified,
+      error: verificationError,
+    } = await db.rpc(
+      'consume_registration_email_verifications',
+      {
+        p_verification_ids: verificationIds,
+        p_emails: players.map((player) => player.email),
+      },
+    );
+
+    if (verificationError || emailsVerified !== true) {
+      console.error(
+        'Verificación de email rechazada:',
+        verificationError,
+      );
+
+      return json({
+        success: false,
+        message:
+          'La verificación de uno o ambos correos ha caducado o ya se ha utilizado. Vuelve a verificar ambos correos.',
+      }, 403);
+    }
+
+    // -------------------------------------------------
     // 9. CREAR INSCRIPCIÓN
     // -------------------------------------------------
 
@@ -395,9 +455,8 @@ Deno.serve(async (req) => {
       .single();
 
     if (registrationError || !registration) {
-      throw registrationError ?? new Error(
-        'No se ha podido crear la inscripción.',
-      );
+      throw registrationError ??
+      new Error('No se ha podido crear la inscripción.');
     }
 
     registrationId = registration.id;
@@ -421,22 +480,16 @@ Deno.serve(async (req) => {
         .insert({
           registration_id: registration.id,
           player_number: i + 1,
-
           full_name: player.full_name,
           email: player.email,
           phone: player.phone,
-
           privacy_ack: player.privacy_ack,
-
           birth_date: player.birth_date,
-
           guardian_name: guardian?.name ?? null,
           guardian_email: guardian?.email ?? null,
           guardian_phone: guardian?.phone ?? null,
-
           guardian_authorized:
             guardian?.participation_authorized ?? false,
-
           guardian_data_consent:
             guardian?.data_consent ?? false,
         })
@@ -444,13 +497,12 @@ Deno.serve(async (req) => {
         .single();
 
       if (playerError || !insertedPlayer) {
-        throw playerError ?? new Error(
+        throw playerError ??
+        new Error(
           'No se han podido guardar los datos de un jugador.',
         );
       }
 
-      // Se guardan únicamente los campos necesarios
-      // para crear y enviar las notificaciones.
       insertedPlayers.push({
         id: insertedPlayer.id,
         email: insertedPlayer.email,
@@ -466,11 +518,9 @@ Deno.serve(async (req) => {
           player_id: insertedPlayer.id,
           granted: validation.imageConsent,
           consent_text_version: 'spc-image-v1',
-
           granted_by: validation.isMinor
             ? 'legal_representative'
             : 'participant',
-
           representative_name: guardian?.name ?? null,
         });
 
@@ -500,10 +550,13 @@ Deno.serve(async (req) => {
         .single();
 
       if (notificationError || !notification) {
+        // La inscripción ya está guardada. Un fallo de notificación
+        // no debe borrar ni invalidar la participación.
         console.error(
           'No se ha podido crear la notificación de email:',
           notificationError,
         );
+
         continue;
       }
 
@@ -546,7 +599,7 @@ Deno.serve(async (req) => {
     }
 
     // -------------------------------------------------
-    // 13. RESPUESTA CORRECTA
+    // 14. RESPUESTA CORRECTA
     // -------------------------------------------------
 
     return json({
@@ -561,9 +614,11 @@ Deno.serve(async (req) => {
     );
 
     // -------------------------------------------------
-    // 14. LIMPIEZA SI FALLA EL PROCESO
+    // 15. LIMPIEZA SI FALLA EL PROCESO
     // -------------------------------------------------
 
+    // Si la inscripción se creó pero falló el guardado
+    // posterior, intentamos eliminar los datos asociados.
     if (registrationId) {
       try {
         const url = Deno.env.get('SUPABASE_URL');
@@ -572,7 +627,9 @@ Deno.serve(async (req) => {
         if (url && key) {
           const db = createClient(url, key);
 
-          const { data: playersToDelete } = await db
+          const {
+            data: playersToDelete,
+          } = await db
             .from('players')
             .select('id')
             .eq('registration_id', registrationId);

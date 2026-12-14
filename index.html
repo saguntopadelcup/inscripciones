@@ -1,123 +1,496 @@
-<div class="player-grid">
+<!doctype html>
+<html lang="es">
 
-  <fieldset class="player-card">
-    <legend>JUGADOR 1</legend>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0D1B2A">
+  <meta name="description" content="Formulario oficial de inscripción de Sagunto Padel Cup.">
+  <title>Inscripción | Sagunto Padel Cup</title>
 
-    <label>Nombre y apellidos
-      <input name="player1_name" required maxlength="120">
-    </label>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
 
-    <label>Fecha de nacimiento
-      <input name="player1_birth_date" type="date" required max="2027-01-23">
-    </label>
+  <link rel="stylesheet" href="/css/variables.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/public.css">
+</head>
 
-    <label>Correo electrónico
-      <input name="player1_email" type="email" autocomplete="email" required maxlength="254">
-    </label>
+<body>
+  <main class="app-shell">
 
-    <label>Teléfono móvil
-      <input name="player1_phone" type="tel" autocomplete="tel" required maxlength="20">
-    </label>
-
-    <div class="guardian-fields" id="player1-guardian" hidden>
-      <h4>Representante legal del jugador 1</h4>
-
-      <label>Nombre y apellidos del representante
-        <input name="player1_guardian_name" maxlength="120">
-      </label>
-
-      <label>Correo electrónico del representante
-        <input name="player1_guardian_email" type="email" maxlength="254">
-      </label>
-
-      <label>Teléfono del representante
-        <input name="player1_guardian_phone" type="tel" maxlength="20">
-      </label>
-
-      <label class="check-row">
-        <input type="checkbox" name="player1_guardian_authorization">
-        <span>
-          Declaro que soy representante legal del participante y que
-          autorizo su participación en la prueba.
+    <section class="event-summary" aria-label="Datos de la prueba">
+      <div class="event-summary-top">
+        <img class="event-logo" src="/assets/Logotipo Sagunto Padel Cup.png" alt="Sagunto Padel Cup">
+        <span class="event-tag">
+          <i data-lucide="check-circle-2" aria-hidden="true"></i>
+          INSCRIPCIONES ABIERTAS
         </span>
-      </label>
+      </div>
 
-      <label class="check-row">
-        <input type="checkbox" name="player1_guardian_data_consent">
+      <p class="event-kicker">
+        TERCERA PRUEBA · TEMPORADA 2026–2027
+      </p>
+
+      <h1>Inscripción de pareja</h1>
+
+      <div class="event-facts">
         <span>
-          Cuando sea necesario, otorgo el consentimiento para el tratamiento
-          de los datos personales del menor.
+          <i data-lucide="calendar-days" aria-hidden="true"></i>
+          <strong>23 ENE 2027</strong>
+          <small>Fecha</small>
         </span>
-      </label>
 
-      <label class="check-row optional-check">
-        <input type="checkbox" name="player1_guardian_image_consent">
         <span>
-          Autorizo voluntariamente la publicación de imágenes del menor
-          en los canales oficiales de Sagunto Padel Cup.
+          <i data-lucide="map-pin" aria-hidden="true"></i>
+          <strong>El Rincón del Pádel</strong>
+          <small>Canet d’en Berenguer</small>
         </span>
-      </label>
-    </div>
-  </fieldset>
 
-  <fieldset class="player-card">
-    <legend>JUGADOR 2</legend>
-
-    <label>Nombre y apellidos
-      <input name="player2_name" required maxlength="120">
-    </label>
-
-    <label>Fecha de nacimiento
-      <input name="player2_birth_date" type="date" required max="2027-01-23">
-    </label>
-
-    <label>Correo electrónico
-      <input name="player2_email" type="email" autocomplete="email" required maxlength="254">
-    </label>
-
-    <label>Teléfono móvil
-      <input name="player2_phone" type="tel" autocomplete="tel" required maxlength="20">
-    </label>
-
-    <div class="guardian-fields" id="player2-guardian" hidden>
-      <h4>Representante legal del jugador 2</h4>
-
-      <label>Nombre y apellidos del representante
-        <input name="player2_guardian_name" maxlength="120">
-      </label>
-
-      <label>Correo electrónico del representante
-        <input name="player2_guardian_email" type="email" maxlength="254">
-      </label>
-
-      <label>Teléfono del representante
-        <input name="player2_guardian_phone" type="tel" maxlength="20">
-      </label>
-
-      <label class="check-row">
-        <input type="checkbox" name="player2_guardian_authorization">
         <span>
-          Declaro que soy representante legal del participante y que
-          autorizo su participación en la prueba.
+          <i data-lucide="wallet" aria-hidden="true"></i>
+          <strong>28 € / jugador</strong>
+          <small>Pago presencial</small>
         </span>
-      </label>
+      </div>
+    </section>
 
-      <label class="check-row">
-        <input type="checkbox" name="player2_guardian_data_consent">
-        <span>
-          Cuando sea necesario, otorgo el consentimiento para el tratamiento
-          de los datos personales del menor.
-        </span>
-      </label>
+    <section class="form-card" aria-labelledby="form-title">
+      <div id="registration-view">
 
-      <label class="check-row optional-check">
-        <input type="checkbox" name="player2_guardian_image_consent">
-        <span>
-          Autorizo voluntariamente la publicación de imágenes del menor
-          en los canales oficiales de Sagunto Padel Cup.
-        </span>
-      </label>
-    </div>
-  </fieldset>
+        <div class="form-heading">
+          <div>
+            <p class="eyebrow coral-text">FORMULARIO OFICIAL</p>
+            <h2 id="form-title">Completa los datos</h2>
+            <p class="muted">
+              Rellena la información de los dos jugadores.
+              Cada uno deberá verificar su correo electrónico
+              para completar la inscripción.
+            </p>
+          </div>
 
-</div>
+          <div class="form-count">
+            <strong>2</strong>
+            <span>JUGADORES</span>
+          </div>
+        </div>
+
+        <form id="registration-form" novalidate>
+
+          <!-- 01. JUGADORES -->
+          <section class="form-section" aria-labelledby="players-title">
+            <div class="section-title">
+              <span class="section-number">01</span>
+              <div>
+                <h3 id="players-title">
+                  <i data-lucide="users" aria-hidden="true"></i>
+                  Información de los jugadores
+                </h3>
+                <p>Los campos con * son obligatorios.</p>
+              </div>
+            </div>
+
+            <div class="player-grid">
+
+              <!-- JUGADOR 1 -->
+              <fieldset class="player-card">
+                <legend>JUGADOR 1</legend>
+
+                <label>
+                  Nombre y apellidos *
+                  <input name="player1_name" autocomplete="name" required maxlength="120" placeholder="Nombre completo">
+                </label>
+
+                <label>
+                  Fecha de nacimiento *
+                  <input name="player1_birth_date" type="date" required max="2027-01-23">
+                </label>
+
+                <label>
+                  Correo electrónico *
+                  <input id="player1_email" name="player1_email" type="email" autocomplete="email" required
+                    maxlength="254" placeholder="nombre@correo.com">
+                </label>
+
+                <div class="email-verification" data-player="1">
+                  <div class="verification-actions">
+                    <button class="secondary-button send-code-button" type="button" data-player="1">
+                      <i data-lucide="mail" aria-hidden="true"></i>
+                      <span>Enviar código</span>
+                    </button>
+
+                    <span class="verification-status" id="player1-email-status" aria-live="polite">
+                      Correo sin verificar
+                    </span>
+                  </div>
+
+                  <div class="verification-code-row" id="player1-code-row" hidden>
+                    <label for="player1_email_code">
+                      Código de 6 dígitos *
+                      <input id="player1_email_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                        pattern="[0-9]{6}" placeholder="000000">
+                    </label>
+
+                    <button class="verify-code-button" type="button" data-player="1">
+                      Verificar
+                    </button>
+                  </div>
+
+                  <p class="verification-help" id="player1-email-help">
+                    Te enviaremos un código para comprobar que puedes
+                    recibir mensajes en esta dirección.
+                  </p>
+                </div>
+
+                <label>
+                  Teléfono móvil *
+                  <input name="player1_phone" type="tel" autocomplete="tel" required maxlength="20"
+                    placeholder="600 000 000">
+                </label>
+
+                <div class="guardian-fields" id="player1-guardian" hidden>
+                  <h4>Representante legal del jugador 1</h4>
+
+                  <label>
+                    Nombre y apellidos del representante *
+                    <input name="player1_guardian_name" maxlength="120">
+                  </label>
+
+                  <label>
+                    Correo electrónico del representante *
+                    <input name="player1_guardian_email" type="email" maxlength="254">
+                  </label>
+
+                  <label>
+                    Teléfono del representante *
+                    <input name="player1_guardian_phone" type="tel" maxlength="20">
+                  </label>
+
+                  <label class="check-row">
+                    <input type="checkbox" name="player1_guardian_authorization">
+                    <span>
+                      Declaro que soy representante legal del participante
+                      y autorizo su participación en la prueba.
+                    </span>
+                  </label>
+
+                  <label class="check-row guardian-data-consent">
+                    <input type="checkbox" name="player1_guardian_data_consent">
+                    <span>
+                      Otorgo el consentimiento para el tratamiento de los
+                      datos personales del menor cuando sea necesario.
+                    </span>
+                  </label>
+
+                  <label class="check-row optional-check">
+                    <input type="checkbox" name="player1_guardian_image_consent">
+                    <span>
+                      Autorizo voluntariamente la publicación de imágenes
+                      del menor en los canales oficiales de Sagunto Padel Cup.
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+
+              <!-- JUGADOR 2 -->
+              <fieldset class="player-card">
+                <legend>JUGADOR 2</legend>
+
+                <label>
+                  Nombre y apellidos *
+                  <input name="player2_name" autocomplete="name" required maxlength="120" placeholder="Nombre completo">
+                </label>
+
+                <label>
+                  Fecha de nacimiento *
+                  <input name="player2_birth_date" type="date" required max="2027-01-23">
+                </label>
+
+                <label>
+                  Correo electrónico *
+                  <input id="player2_email" name="player2_email" type="email" autocomplete="email" required
+                    maxlength="254" placeholder="nombre@correo.com">
+                </label>
+
+                <div class="email-verification" data-player="2">
+                  <div class="verification-actions">
+                    <button class="secondary-button send-code-button" type="button" data-player="2">
+                      <i data-lucide="mail" aria-hidden="true"></i>
+                      <span>Enviar código</span>
+                    </button>
+
+                    <span class="verification-status" id="player2-email-status" aria-live="polite">
+                      Correo sin verificar
+                    </span>
+                  </div>
+
+                  <div class="verification-code-row" id="player2-code-row" hidden>
+                    <label for="player2_email_code">
+                      Código de 6 dígitos *
+                      <input id="player2_email_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                        pattern="[0-9]{6}" placeholder="000000">
+                    </label>
+
+                    <button class="verify-code-button" type="button" data-player="2">
+                      Verificar
+                    </button>
+                  </div>
+
+                  <p class="verification-help" id="player2-email-help">
+                    Te enviaremos un código para comprobar que puedes
+                    recibir mensajes en esta dirección.
+                  </p>
+                </div>
+
+                <label>
+                  Teléfono móvil *
+                  <input name="player2_phone" type="tel" autocomplete="tel" required maxlength="20"
+                    placeholder="600 000 000">
+                </label>
+
+                <div class="guardian-fields" id="player2-guardian" hidden>
+                  <h4>Representante legal del jugador 2</h4>
+
+                  <label>
+                    Nombre y apellidos del representante *
+                    <input name="player2_guardian_name" maxlength="120">
+                  </label>
+
+                  <label>
+                    Correo electrónico del representante *
+                    <input name="player2_guardian_email" type="email" maxlength="254">
+                  </label>
+
+                  <label>
+                    Teléfono del representante *
+                    <input name="player2_guardian_phone" type="tel" maxlength="20">
+                  </label>
+
+                  <label class="check-row">
+                    <input type="checkbox" name="player2_guardian_authorization">
+                    <span>
+                      Declaro que soy representante legal del participante
+                      y autorizo su participación en la prueba.
+                    </span>
+                  </label>
+
+                  <label class="check-row guardian-data-consent">
+                    <input type="checkbox" name="player2_guardian_data_consent">
+                    <span>
+                      Otorgo el consentimiento para el tratamiento de los
+                      datos personales del menor cuando sea necesario.
+                    </span>
+                  </label>
+
+                  <label class="check-row optional-check">
+                    <input type="checkbox" name="player2_guardian_image_consent">
+                    <span>
+                      Autorizo voluntariamente la publicación de imágenes
+                      del menor en los canales oficiales de Sagunto Padel Cup.
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+          </section>
+
+          <!-- 02. CATEGORÍA -->
+          <section class="form-section" aria-labelledby="category-title">
+            <div class="section-title">
+              <span class="section-number">02</span>
+              <div>
+                <h3 id="category-title">
+                  <i data-lucide="trophy" aria-hidden="true"></i>
+                  Categoría
+                </h3>
+                <p>Selecciona la categoría en la que queréis participar.</p>
+              </div>
+            </div>
+
+            <label class="category-label">
+              Categoría de inscripción *
+              <select name="category" required>
+                <option value="">Selecciona una categoría</option>
+                <option value="1ª">1.ª categoría · 4.75–4.00</option>
+                <option value="2ª">2.ª categoría · 3.75–3.25</option>
+                <option value="3ª">3.ª categoría · 3.00–2.25</option>
+                <option value="4ª">4.ª categoría · 2.00 o inferior</option>
+              </select>
+            </label>
+          </section>
+
+          <!-- 03. PRIVACIDAD E IMAGEN -->
+          <section class="form-section" aria-labelledby="consent-title">
+            <div class="section-title">
+              <span class="section-number">03</span>
+              <div>
+                <h3 id="consent-title">
+                  <i data-lucide="shield-check" aria-hidden="true"></i>
+                  Privacidad e imagen
+                </h3>
+                <p>
+                  La aceptación de privacidad es obligatoria;
+                  la autorización de imagen es voluntaria.
+                </p>
+              </div>
+            </div>
+
+            <div class="privacy-panel">
+              <h4>Tratamiento de datos personales</h4>
+              <p>
+                Los datos facilitados se utilizarán para gestionar la
+                inscripción, organizar la prueba y contactar con los
+                participantes en relación con el torneo. Consulta la
+                <a href="/privacy.html" target="_blank" rel="noopener">
+                  política de privacidad
+                </a>
+                para obtener más información.
+              </p>
+            </div>
+
+            <div class="consent-grid">
+              <div class="consent-card">
+                <h4>Jugador 1</h4>
+
+                <label class="check-row">
+                  <input type="checkbox" name="player1_privacy_ack" required>
+                  <span>
+                    He leído la información de privacidad y acepto el
+                    tratamiento de mis datos para gestionar esta inscripción.
+                  </span>
+                </label>
+
+                <label class="check-row optional-check">
+                  <input type="checkbox" name="player1_image_consent">
+                  <span>
+                    Autorizo voluntariamente la captación y publicación
+                    de imágenes en los canales oficiales de Sagunto Padel Cup.
+                  </span>
+                </label>
+              </div>
+
+              <div class="consent-card">
+                <h4>Jugador 2</h4>
+
+                <label class="check-row">
+                  <input type="checkbox" name="player2_privacy_ack" required>
+                  <span>
+                    He leído la información de privacidad y acepto el
+                    tratamiento de mis datos para gestionar esta inscripción.
+                  </span>
+                </label>
+
+                <label class="check-row optional-check">
+                  <input type="checkbox" name="player2_image_consent">
+                  <span>
+                    Autorizo voluntariamente la captación y publicación
+                    de imágenes en los canales oficiales de Sagunto Padel Cup.
+                  </span>
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <!-- 04. COMIDA -->
+          <section class="form-section" aria-labelledby="meal-title">
+            <div class="section-title">
+              <span class="section-number">04</span>
+              <div>
+                <h3 id="meal-title">
+                  <i data-lucide="utensils" aria-hidden="true"></i>
+                  Comida y acompañantes
+                </h3>
+                <p>La comida es opcional y se abona por separado.</p>
+              </div>
+            </div>
+
+            <div class="meal-note">
+              <div class="meal-icon">
+                <i data-lucide="utensils" aria-hidden="true"></i>
+              </div>
+              <div>
+                <strong>Menú de paella</strong>
+                <p>
+                  5 € por jugador · 8 € por acompañante.
+                  Incluye plato de paella y picoteo.
+                </p>
+              </div>
+            </div>
+
+            <div class="meal-grid">
+              <label>
+                Jugadores que se quedan a comer *
+                <select name="meal_players" required>
+                  <option value="0">Ninguno</option>
+                  <option value="1">1 jugador</option>
+                  <option value="2">2 jugadores</option>
+                </select>
+                <small>
+                  Selecciona cuántos de los dos jugadores quieren menú.
+                </small>
+              </label>
+
+              <label>
+                Número de acompañantes *
+                <input name="meal_guests" type="number" min="0" max="999" step="1" value="0" required>
+                <small>
+                  Los acompañantes no necesitan estar inscritos en el torneo.
+                </small>
+              </label>
+            </div>
+
+            <p class="payment-note">
+              La inscripción cuesta 28 € por jugador y se paga
+              presencialmente en la mesa de organización.
+              La comida se paga aparte.
+            </p>
+          </section>
+
+          <div id="form-error" class="form-error" role="alert" aria-live="polite" hidden></div>
+
+          <button class="submit-button" id="submit-button" type="submit">
+            <span>ENVIAR INSCRIPCIÓN</span>
+            <i data-lucide="arrow-right" aria-hidden="true"></i>
+          </button>
+
+          <p class="form-footnote">
+            Ambos jugadores deben verificar su correo antes de enviar
+            la inscripción.
+          </p>
+        </form>
+      </div>
+
+      <!-- CONFIRMACIÓN -->
+      <section id="success-panel" class="success-panel" hidden aria-live="polite">
+        <div class="success-mark">
+          <i data-lucide="check" aria-hidden="true"></i>
+        </div>
+
+        <p class="eyebrow coral-text">INSCRIPCIÓN REGISTRADA</p>
+        <h2>¡Ya estáis dentro!</h2>
+
+        <p>
+          Hemos recibido la inscripción. Cada jugador recibirá
+          su confirmación en el correo electrónico facilitado.
+        </p>
+
+        <div class="registration-code">
+          <small>CÓDIGO DE INSCRIPCIÓN</small>
+          <strong id="registration-code"></strong>
+        </div>
+
+        <p class="muted">
+          Recuerda que el pago de la inscripción se realiza
+          presencialmente en la mesa de organización.
+        </p>
+      </section>
+    </section>
+  </main>
+
+  <script type="module" src="/js/registration.js"></script>
+</body>
+
+</html>

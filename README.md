@@ -1,105 +1,161 @@
 # Sagunto Padel Cup — Inscripciones 3.ª prueba
 
-Aplicación de inscripción de parejas y administración privada construida con HTML, CSS y JavaScript vanilla. Supabase proporciona persistencia, autenticación, PostgreSQL y seguridad RLS.
+Aplicación privada para gestionar las inscripciones de parejas de Sagunto Padel
+Cup. Está construida con HTML, CSS y JavaScript vanilla. Supabase proporciona
+autenticación, base de datos PostgreSQL, almacenamiento y funciones de servidor.
 
 ## Estado de esta entrega
 
-Incluye el formulario responsive, validación cliente, interfaz de acceso y panel privado, migración SQL inicial y dos Supabase Edge Functions (alta y notificaciones). Las conexiones reales requieren configurar un proyecto Supabase y los secretos de proveedores. No se simulan envíos cuando faltan credenciales.
+Incluye:
+
+- Formulario público responsive para inscribir parejas.
+- Validación de datos de los dos jugadores.
+- Verificación individual de las direcciones de correo mediante códigos OTP.
+- Registro de inscripciones en Supabase.
+- Envío de confirmaciones individuales por correo mediante Resend.
+- Interfaz de acceso y panel privado de administración.
+- Gestión de categorías y reservas de comida.
+- Políticas de seguridad RLS y funciones Edge de Supabase.
 
 ## Requisitos
 
-- Node.js 20+
-- Proyecto Supabase
-- Cuenta Resend para email
-- Cuenta Meta WhatsApp Business Platform y plantilla aprobada para WhatsApp
+- Node.js 20 o superior.
+- Proyecto Supabase.
+- Cuenta de Resend.
+- Dominio o dirección de remitente verificada en Resend.
+- Supabase CLI para desplegar las funciones.
 
 ## Instalación local
 
 ```bash
 npm install
 cp .env.example .env
-# Completar VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY
+```
+
+Completar en `.env` exclusivamente:
+
+```env
+VITE_SUPABASE_URL=https://TU-PROJECT-REF.supabase.co
+VITE_SUPABASE_ANON_KEY=TU_CLAVE_ANON_PUBLICA
+```
+
+Iniciar el entorno:
+
+```bash
 npm run dev
 ```
 
-Vite sirve el sitio localmente. Para desplegar, ejecutar `npm run build` y publicar `dist/` en un hosting estático compatible con Vite. Las funciones Edge se despliegan en Supabase.
+Para generar la versión de producción:
+
+```bash
+npm run build
+```
+
+Publicar el contenido de `dist/` en un hosting estático compatible con Vite.
 
 ## Configuración de Supabase
 
-1. Crear un proyecto Supabase.
-2. Ejecutar `supabase/migrations/0001_initial.sql` en SQL Editor o mediante Supabase CLI.
-3. Crear el usuario administrador desde Supabase Auth (Dashboard > Authentication > Users).
-4. Copiar el UUID de ese usuario y ejecutar, sustituyendo el UUID:
+1. Crear o utilizar el proyecto Supabase correspondiente a esta aplicación
+   privada.
+2. Comprobar el esquema remoto antes de ejecutar migraciones.
+3. Aplicar las migraciones necesarias en el proyecto correcto.
+4. Crear el usuario administrador desde Supabase Auth.
+5. Copiar su UUID y ejecutar:
 
 ```sql
 insert into public.admin_users(user_id)
 values ('UUID-DEL-USUARIO-ADMIN');
 ```
 
-No se ofrece registro público de administradores. La aplicación comprueba la pertenencia a `admin_users` después del login. La tabla no concede permisos de escritura al navegador.
+No existe registro público de administradores. El acceso al panel requiere
+autenticación y pertenencia a `admin_users`.
 
-5. Copiar `.env.example` a `.env` y completar exclusivamente las dos variables `VITE_` con la URL del proyecto y la clave anon/public.
-6. Configurar secretos de las Edge Functions (no ponerlos en el frontend):
+La clave `service_role` solo puede utilizarse en el servidor. Nunca debe
+incluirse en el frontend ni en variables `VITE_`.
 
-```bash
-supabase secrets set SUPABASE_URL="https://YOUR_PROJECT.supabase.co"
-supabase secrets set SUPABASE_SERVICE_ROLE_KEY="YOUR_SERVICE_ROLE_KEY"
-supabase secrets set SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
-supabase secrets set RESEND_API_KEY="YOUR_RESEND_KEY"
-supabase secrets set RESEND_FROM_EMAIL="Sagunto Padel Cup <inscripciones@tu-dominio-verificado.es>"
-supabase secrets set WHATSAPP_ACCESS_TOKEN="YOUR_META_TOKEN"
-supabase secrets set WHATSAPP_PHONE_NUMBER_ID="YOUR_PHONE_NUMBER_ID"
-supabase secrets set WHATSAPP_TEMPLATE_NAME="spc_confirmacion_inscripcion"
-supabase secrets set WHATSAPP_TEMPLATE_LANGUAGE="es"
-```
+## Configuración de correo electrónico
 
-7. Desplegar funciones:
+El único proveedor de correo utilizado es Resend.
+
+Configurar los siguientes secretos en Supabase Edge Functions:
 
 ```bash
-supabase functions deploy create-registration --no-verify-jwt
-supabase functions deploy send-notification
+supabase secrets set RESEND_API_KEY="TU_CLAVE_RESEND"
+supabase secrets set RESEND_FROM_EMAIL="Sagunto Padel Cup <inscripciones@TU-DOMINIO-VERIFICADO>"
+supabase secrets set EMAIL_VERIFICATION_SECRET="TU_SECRETO_ALEATORIO_LARGO"
 ```
 
-La función `create-registration` es pública para permitir inscripciones sin cuenta. Valida el contenido y escribe con la clave de servicio en el servidor. Antes de abrir al público se recomienda añadir CAPTCHA/Turnstile y rate limiting en el proveedor de hosting o gateway.
+Supabase proporciona las variables de entorno de servidor necesarias para
+acceder al proyecto. Si alguna función requiere `SUPABASE_ANON_KEY`, debe
+configurarse también como secreto.
 
-## Configuración de WhatsApp
+### Comportamiento de las notificaciones
 
-Crear y conseguir aprobación de una plantilla de utilidad en WhatsApp Manager. La función espera una plantilla con siete variables en el cuerpo, en este orden:
+- Cada jugador recibe su propio correo.
+- No se incluyen las direcciones de correo del otro participante.
+- La confirmación se envía después de guardar correctamente la inscripción.
+- Un error de envío no debe eliminar una inscripción ya registrada.
+- Las notificaciones fallidas deben conservarse para permitir su revisión y
+  reintento.
 
-1. Código de inscripción
-2. Nombres de la pareja
-3. Categoría
-4. Número de jugadores comensales
-5. Número de acompañantes
-6. Fecha
-7. Club y ubicación
+El remitente debe pertenecer a un dominio verificado en Resend y tener
+correctamente configurados los registros SPF y DKIM.
 
-El texto y los placeholders deben coincidir exactamente con la plantilla aprobada en Meta. Configurar el consentimiento para mensajes de gestión en el flujo de inscripción y conservar evidencia de ese permiso. Verificar las políticas vigentes de Meta antes de activar envíos.
+## Funciones Edge
 
-## Notas importantes antes de producción
+Funciones de esta versión:
 
-- Completar y revisar legalmente `privacy.html`: base jurídica, conservación, destinatarios/encargados, transferencias, derechos y procedimiento de ejercicio.
-- Revisar la redacción y el alcance de la autorización de imagen con asesoría jurídica. La autorización promocional es opcional; una negativa no bloquea la inscripción.
-- Configurar dominio verificado en Resend y SPF/DKIM.
-- Configurar webhooks de Meta para reflejar estados `delivered` y errores posteriores. Esta primera versión registra aceptación por proveedor (`sent`), no confirma entrega final.
-- Añadir protección anti-spam y límites de frecuencia al endpoint público antes de anunciar el enlace.
-- Revisar que el teléfono se normalice a formato internacional E.164 para WhatsApp. En esta versión se envía el número eliminando caracteres no numéricos; conviene validar prefijo del país.
-- Añadir proceso de retirada de consentimiento y eliminación/anonimización conforme a la política definitiva.
-- Realizar pruebas de seguridad y de permisos con cuentas no administradoras antes de cargar datos reales.
+- `create-registration`: valida y registra la inscripción.
+- `send-notification`: envía las confirmaciones individuales.
+- `send-email-verification`: genera y envía los códigos OTP.
+- `verify-email-verification`: comprueba los códigos y su validez.
 
-## Estructura
+Despliegue en el proyecto privado:
+
+```bash
+supabase functions deploy send-email-verification --project-ref TU_PROJECT_REF --no-verify-jwt
+supabase functions deploy verify-email-verification --project-ref TU_PROJECT_REF --no-verify-jwt
+supabase functions deploy create-registration --project-ref TU_PROJECT_REF --no-verify-jwt
+supabase functions deploy send-notification --project-ref TU_PROJECT_REF
+```
+
+Sustituir `TU_PROJECT_REF` por la referencia del proyecto privado
+correspondiente.
+
+## Seguridad y privacidad
+
+Antes de abrir las inscripciones:
+
+- Comprobar las políticas RLS de todas las tablas.
+- Revisar los permisos de las funciones Edge.
+- Mantener las claves privadas exclusivamente en el servidor.
+- Incorporar protección contra spam y abuso de los endpoints públicos.
+- Revisar la política de privacidad y los consentimientos.
+- Comprobar los permisos de acceso al panel administrativo.
+- Probar los procesos de inscripción y notificación con datos ficticios.
+
+La autorización para utilizar imágenes debe gestionarse separadamente de la
+inscripción y conforme a la política de privacidad definitiva.
+
+## Estructura del proyecto
 
 - `index.html`: formulario público.
-- `privacy.html`: información inicial de privacidad, pendiente de revisión.
-- `admin/`: login y panel privado.
-- `css/`: tokens, estilos base, formulario y administración.
-- `js/`: conexión Supabase y lógica cliente.
-- `supabase/migrations/`: esquema y RLS.
-- `supabase/functions/`: alta pública y notificaciones.
+- `privacy.html`: información de privacidad.
+- `admin/`: acceso y panel de administración.
+- `assets/`: recursos gráficos.
+- `css/`: variables y estilos.
+- `js/`: conexión con Supabase y lógica del frontend.
+- `supabase/migrations/`: migraciones SQL.
+- `supabase/functions/`: funciones Edge.
 
-## Límites conocidos de esta primera versión
+## Consideraciones
 
-- El panel implementa lectura y edición de categoría y reservas de comida; la edición completa de datos personales, anulación y reenvío manual de notificaciones quedan para una siguiente iteración.
-- No existe todavía interfaz de configuración dinámica de evento: los datos de esta prueba están definidos en el frontend y la función de alta consulta el evento por slug.
-- Los estados de entrega de correo/WhatsApp requieren webhooks de los proveedores.
-- No se ha ejecutado un despliegue contra un proyecto Supabase real porque no se han proporcionado credenciales.
+- La aplicación de inscripciones es independiente de la web pública de Sagunto
+  Padel Cup.
+- Los datos de la prueba se vinculan mediante el identificador del evento.
+- Las inscripciones no se cobran online.
+- El pago se realiza presencialmente según las condiciones de la organización.
+- Las confirmaciones por correo no sustituyen la comprobación administrativa de
+  una inscripción.
+- No deben utilizarse datos reales hasta completar las pruebas de seguridad y
+  funcionamiento.
