@@ -67,8 +67,8 @@
             <h2 id="form-title">Completa los datos</h2>
             <p class="muted">
               Rellena la información de los dos jugadores.
-              Cada uno deberá verificar su correo electrónico
-              para completar la inscripción.
+              Después de enviar el formulario, cada uno recibirá
+              un enlace individual para verificar su correo electrónico.
             </p>
           </div>
 
@@ -114,36 +114,6 @@
                   <input id="player1_email" name="player1_email" type="email" autocomplete="email" required
                     maxlength="254" placeholder="nombre@correo.com">
                 </label>
-
-                <div class="email-verification" data-player="1">
-                  <div class="verification-actions">
-                    <button class="secondary-button send-code-button" type="button" data-player="1">
-                      <i data-lucide="mail" aria-hidden="true"></i>
-                      <span>Enviar código</span>
-                    </button>
-
-                    <span class="verification-status" id="player1-email-status" aria-live="polite">
-                      Correo sin verificar
-                    </span>
-                  </div>
-
-                  <div class="verification-code-row" id="player1-code-row" hidden>
-                    <label for="player1_email_code">
-                      Código de 6 dígitos *
-                      <input id="player1_email_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
-                        pattern="[0-9]{6}" placeholder="000000">
-                    </label>
-
-                    <button class="verify-code-button" type="button" data-player="1">
-                      Verificar
-                    </button>
-                  </div>
-
-                  <p class="verification-help" id="player1-email-help">
-                    Te enviaremos un código para comprobar que puedes
-                    recibir mensajes en esta dirección.
-                  </p>
-                </div>
 
                 <label>
                   Teléfono móvil *
@@ -214,36 +184,6 @@
                   <input id="player2_email" name="player2_email" type="email" autocomplete="email" required
                     maxlength="254" placeholder="nombre@correo.com">
                 </label>
-
-                <div class="email-verification" data-player="2">
-                  <div class="verification-actions">
-                    <button class="secondary-button send-code-button" type="button" data-player="2">
-                      <i data-lucide="mail" aria-hidden="true"></i>
-                      <span>Enviar código</span>
-                    </button>
-
-                    <span class="verification-status" id="player2-email-status" aria-live="polite">
-                      Correo sin verificar
-                    </span>
-                  </div>
-
-                  <div class="verification-code-row" id="player2-code-row" hidden>
-                    <label for="player2_email_code">
-                      Código de 6 dígitos *
-                      <input id="player2_email_code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
-                        pattern="[0-9]{6}" placeholder="000000">
-                    </label>
-
-                    <button class="verify-code-button" type="button" data-player="2">
-                      Verificar
-                    </button>
-                  </div>
-
-                  <p class="verification-help" id="player2-email-help">
-                    Te enviaremos un código para comprobar que puedes
-                    recibir mensajes en esta dirección.
-                  </p>
-                </div>
 
                 <label>
                   Teléfono móvil *
@@ -457,8 +397,9 @@
           </button>
 
           <p class="form-footnote">
-            Ambos jugadores deben verificar su correo antes de enviar
-            la inscripción.
+            Después de enviar la inscripción, cada jugador recibirá un
+            enlace individual. La inscripción quedará confirmada cuando
+            ambos hayan verificado su correo electrónico.
           </p>
         </form>
       </div>
@@ -469,12 +410,13 @@
           <i data-lucide="check" aria-hidden="true"></i>
         </div>
 
-        <p class="eyebrow coral-text">INSCRIPCIÓN REGISTRADA</p>
-        <h2>¡Ya estáis dentro!</h2>
+        <p class="eyebrow coral-text">INSCRIPCIÓN RECIBIDA</p>
+        <h2>¡Ya casi está!</h2>
 
-        <p>
-          Hemos recibido la inscripción. Cada jugador recibirá
-          su confirmación en el correo electrónico facilitado.
+        <p id="success-message">
+          Hemos recibido la inscripción. Cada jugador recibirá un enlace
+          individual para verificar su dirección de correo electrónico.
+          La inscripción quedará confirmada cuando ambos completen este paso.
         </p>
 
         <div class="registration-code">

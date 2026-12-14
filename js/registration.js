@@ -6,7 +6,6 @@ import {
     CalendarDays,
     Check,
     CheckCircle2,
-    Mail,
     MapPin,
     ShieldCheck,
     Trophy,
@@ -24,13 +23,13 @@ const errorBox = document.querySelector('#form-error');
 const registrationView = document.querySelector('#registration-view');
 const successPanel = document.querySelector('#success-panel');
 const registrationCode = document.querySelector('#registration-code');
+const successMessage = document.querySelector('#success-message');
 
 const iconSet = {
     ArrowRight,
     CalendarDays,
     Check,
     CheckCircle2,
-    Mail,
     MapPin,
     ShieldCheck,
     Trophy,
@@ -48,11 +47,6 @@ function renderIcons(root = document) {
 }
 
 renderIcons();
-
-const emailVerification = {
-    1: { id: null, email: null, verified: false },
-    2: { id: null, email: null, verified: false },
-};
 
 function field(name) {
     return form.elements.namedItem(name);
@@ -91,63 +85,12 @@ function clearError() {
     errorBox.hidden = true;
 }
 
-function setVerificationStatus(number, message, state = '') {
-    const status = document.querySelector(
-        `#player${number}-email-status`,
-    );
-
-    status.textContent = message;
-    status.classList.remove('is-verified', 'is-error');
-
-    if (state) {
-        status.classList.add(state);
-    }
-}
-
-function resetEmailVerification(
-    number,
-    message = 'Correo sin verificar',
-) {
-    emailVerification[number] = {
-        id: null,
-        email: null,
-        verified: false,
-    };
-
-    const row = document.querySelector(
-        `#player${number}-code-row`,
-    );
-
-    const code = field(`player${number}_email_code`);
-
-    const help = document.querySelector(
-        `#player${number}-email-help`,
-    );
-
-    row.hidden = true;
-    code.value = '';
-    code.required = false;
-    code.disabled = false;
-
-    setVerificationStatus(number, message);
-
-    help.textContent =
-        'Te enviaremos un código para comprobar que puedes recibir mensajes en esta dirección.';
-}
-
-function getFunctionError(error, fallback) {
-    return error instanceof Error && error.message
-        ? error.message
-        : fallback;
-}
-
 async function readFunctionError(error, fallback) {
     try {
         const response = error?.context;
 
         if (response && typeof response.json === 'function') {
             const body = await response.json();
-
             return body?.message || body?.error || fallback;
         }
     } catch {
@@ -157,272 +100,9 @@ async function readFunctionError(error, fallback) {
     return error?.message || fallback;
 }
 
-async function sendVerificationCode(number) {
-    clearError();
-
-    const emailInput = field(`player${number}_email`);
-    const email = emailInput.value.trim().toLowerCase();
-
-    const button = document.querySelector(
-        `.send-code-button[data-player="${number}"]`,
-    );
-
-    const buttonText = button.querySelector('span');
-
-    if (!emailInput.checkValidity() || !email) {
-        emailInput.reportValidity();
-        return;
-    }
-
-    if (!supabase) {
-        setError(
-            'No se ha podido conectar con el servicio de inscripción.',
-        );
-        return;
-    }
-
-    const original = buttonText.textContent;
-
-    button.disabled = true;
-    buttonText.textContent = 'ENVIANDO…';
-
-    setVerificationStatus(number, 'Enviando código…');
-
-    try {
-        const { data, error } =
-            await supabase.functions.invoke(
-                'send-email-verification',
-                {
-                    body: {
-                        event_slug: EVENT_SLUG,
-                        email,
-                        player_number: number,
-                    },
-                },
-            );
-
-        if (error) {
-            throw new Error(
-                await readFunctionError(
-                    error,
-                    'No se ha podido enviar el código.',
-                ),
-            );
-        }
-
-        if (!data?.success || !data?.verification_id) {
-            throw new Error(
-                data?.message || 'No se ha podido enviar el código.',
-            );
-        }
-
-        emailVerification[number] = {
-            id: data.verification_id,
-            email,
-            verified: false,
-        };
-
-        const row = document.querySelector(
-            `#player${number}-code-row`,
-        );
-
-        const code = field(`player${number}_email_code`);
-
-        const help = document.querySelector(
-            `#player${number}-email-help`,
-        );
-
-        row.hidden = false;
-        code.required = true;
-        code.value = '';
-
-        help.textContent =
-            'Código enviado. Comprueba también la carpeta de spam. Caduca en 10 minutos.';
-
-        setVerificationStatus(
-            number,
-            'Código enviado. Falta verificar.',
-        );
-
-        code.focus();
-    } catch (error) {
-        resetEmailVerification(number, 'No se ha podido enviar');
-
-        setVerificationStatus(
-            number,
-            getFunctionError(
-                error,
-                'Error al enviar el código.',
-            ),
-            'is-error',
-        );
-    } finally {
-        button.disabled = false;
-        buttonText.textContent = original;
-    }
-}
-
-async function verifyEmailCode(number) {
-    clearError();
-
-    const verification = emailVerification[number];
-
-    const email = field(`player${number}_email`)
-        .value.trim().toLowerCase();
-
-    const codeInput = field(`player${number}_email_code`);
-    const code = codeInput.value.trim();
-
-    const button = document.querySelector(
-        `.verify-code-button[data-player="${number}"]`,
-    );
-
-    if (!verification.id || verification.email !== email) {
-        resetEmailVerification(
-            number,
-            'Solicita un código nuevo para este correo.',
-        );
-
-        return;
-    }
-
-    if (!/^\d{6}$/.test(code)) {
-        codeInput.setCustomValidity(
-            'Introduce el código de 6 dígitos.',
-        );
-
-        codeInput.reportValidity();
-        codeInput.setCustomValidity('');
-
-        return;
-    }
-
-    button.disabled = true;
-    button.textContent = 'COMPROBANDO…';
-
-    try {
-        const { data, error } =
-            await supabase.functions.invoke(
-                'verify-email-verification',
-                {
-                    body: {
-                        verification_id: verification.id,
-                        email,
-                        code,
-                    },
-                },
-            );
-
-        if (error) {
-            throw new Error(
-                await readFunctionError(
-                    error,
-                    'No se ha podido verificar el código.',
-                ),
-            );
-        }
-
-        if (!data?.success || data?.verified !== true) {
-            throw new Error(
-                data?.message || 'El código no es válido.',
-            );
-        }
-
-        emailVerification[number].verified = true;
-
-        codeInput.required = false;
-        codeInput.disabled = true;
-
-        button.hidden = true;
-
-        document.querySelector(
-            `.send-code-button[data-player="${number}"]`,
-        ).hidden = true;
-
-        document.querySelector(
-            `#player${number}-email-help`,
-        ).textContent = 'Dirección verificada correctamente.';
-
-        setVerificationStatus(
-            number,
-            'Correo verificado',
-            'is-verified',
-        );
-
-        emailInputLock(number, true);
-    } catch (error) {
-        setVerificationStatus(
-            number,
-            getFunctionError(
-                error,
-                'Código incorrecto o caducado.',
-            ),
-            'is-error',
-        );
-    } finally {
-        if (!emailVerification[number].verified) {
-            button.disabled = false;
-            button.textContent = 'Verificar';
-        }
-    }
-}
-
-function emailInputLock(number, locked) {
-    field(`player${number}_email`).readOnly = locked;
-}
-
-[1, 2].forEach((number) => {
-    field(`player${number}_email`).addEventListener(
-        'input',
-        () => {
-            if (
-                emailVerification[number].verified ||
-                emailVerification[number].id
-            ) {
-                resetEmailVerification(
-                    number,
-                    'El correo ha cambiado. Debes verificarlo de nuevo.',
-                );
-
-                emailInputLock(number, false);
-
-                const sendButton = document.querySelector(
-                    `.send-code-button[data-player="${number}"]`,
-                );
-
-                const verifyButton = document.querySelector(
-                    `.verify-code-button[data-player="${number}"]`,
-                );
-
-                sendButton.hidden = false;
-                verifyButton.hidden = false;
-            }
-        },
-    );
-
-    document.querySelector(
-        `.send-code-button[data-player="${number}"]`,
-    ).addEventListener(
-        'click',
-        () => sendVerificationCode(number),
-    );
-
-    document.querySelector(
-        `.verify-code-button[data-player="${number}"]`,
-    ).addEventListener(
-        'click',
-        () => verifyEmailCode(number),
-    );
-});
-
 function updateGuardianVisibility(number) {
-    const birthDate = field(
-        `player${number}_birth_date`,
-    ).value;
-
-    const guardian = document.querySelector(
-        `#player${number}-guardian`,
-    );
+    const birthDate = field(`player${number}_birth_date`).value;
+    const guardian = document.querySelector(`#player${number}-guardian`);
 
     const isMinor =
         Boolean(birthDate) &&
@@ -440,8 +120,7 @@ function updateGuardianVisibility(number) {
         );
 
         const isUnder14 =
-            isMinor &&
-            calculateAge(birthDate, EVENT_DATE) < 14;
+            isMinor && calculateAge(birthDate, EVENT_DATE) < 14;
 
         input.required =
             isMinor &&
@@ -453,34 +132,22 @@ function updateGuardianVisibility(number) {
 }
 
 function buildPlayer(number) {
-    const birthDate = field(
-        `player${number}_birth_date`,
-    ).value;
-
+    const birthDate = field(`player${number}_birth_date`).value;
     const age = calculateAge(birthDate, EVENT_DATE);
 
     const guardian = age < 18
         ? {
-            name: field(
-                `player${number}_guardian_name`,
-            ).value.trim(),
-
-            email: field(
-                `player${number}_guardian_email`,
-            ).value.trim().toLowerCase(),
-
-            phone: field(
-                `player${number}_guardian_phone`,
-            ).value.trim(),
-
+            name: field(`player${number}_guardian_name`).value.trim(),
+            email: field(`player${number}_guardian_email`).value
+                .trim()
+                .toLowerCase(),
+            phone: field(`player${number}_guardian_phone`).value.trim(),
             participation_authorized: field(
                 `player${number}_guardian_authorization`,
             ).checked,
-
             data_consent: field(
                 `player${number}_guardian_data_consent`,
             ).checked,
-
             image_consent: field(
                 `player${number}_guardian_image_consent`,
             ).checked,
@@ -488,28 +155,12 @@ function buildPlayer(number) {
         : undefined;
 
     return {
-        full_name: field(
-            `player${number}_name`,
-        ).value.trim(),
-
-        email: field(
-            `player${number}_email`,
-        ).value.trim().toLowerCase(),
-
-        phone: field(
-            `player${number}_phone`,
-        ).value.trim(),
-
+        full_name: field(`player${number}_name`).value.trim(),
+        email: field(`player${number}_email`).value.trim().toLowerCase(),
+        phone: field(`player${number}_phone`).value.trim(),
         birth_date: birthDate,
-
-        privacy_ack: field(
-            `player${number}_privacy_ack`,
-        ).checked,
-
-        image_consent: field(
-            `player${number}_image_consent`,
-        ).checked,
-
+        privacy_ack: field(`player${number}_privacy_ack`).checked,
+        image_consent: field(`player${number}_image_consent`).checked,
         ...(guardian ? { guardian } : {}),
     };
 }
@@ -530,12 +181,15 @@ function validateBeforeSubmit(players) {
             );
         }
 
-        if (
-            !emailVerification[number].verified ||
-            emailVerification[number].email !== player.email
-        ) {
+        if (!/^\S+@\S+\.\S+$/.test(player.email)) {
             throw new Error(
-                `El jugador ${number} debe verificar su correo electrónico antes de continuar.`,
+                `El correo electrónico del jugador ${number} no es válido.`,
+            );
+        }
+
+        if (player.phone.replace(/\D/g, '').length < 9) {
+            throw new Error(
+                `El teléfono del jugador ${number} no es válido.`,
             );
         }
 
@@ -545,9 +199,7 @@ function validateBeforeSubmit(players) {
             );
         }
 
-        const parsedDate = new Date(
-            `${player.birth_date}T00:00:00`,
-        );
+        const parsedDate = new Date(`${player.birth_date}T00:00:00`);
 
         if (Number.isNaN(parsedDate.getTime())) {
             throw new Error(
@@ -555,10 +207,7 @@ function validateBeforeSubmit(players) {
             );
         }
 
-        const age = calculateAge(
-            player.birth_date,
-            EVENT_DATE,
-        );
+        const age = calculateAge(player.birth_date, EVENT_DATE);
 
         if (age < 0 || age > 120) {
             throw new Error(
@@ -592,10 +241,7 @@ function validateBeforeSubmit(players) {
                 );
             }
 
-            if (
-                player.image_consent &&
-                !guardian.image_consent
-            ) {
+            if (player.image_consent && !guardian.image_consent) {
                 throw new Error(
                     `La autorización de imagen del menor ${number} debe realizarla su representante legal.`,
                 );
@@ -615,13 +261,8 @@ function validateBeforeSubmit(players) {
         throw new Error('Selecciona una categoría válida.');
     }
 
-    const mealPlayers = Number(
-        field('meal_players').value,
-    );
-
-    const mealGuests = Number(
-        field('meal_guests').value,
-    );
+    const mealPlayers = Number(field('meal_players').value);
+    const mealGuests = Number(field('meal_guests').value);
 
     if (![0, 1, 2].includes(mealPlayers)) {
         throw new Error(
@@ -663,9 +304,10 @@ form.addEventListener('submit', async (event) => {
     if (!form.reportValidity()) return;
 
     if (!supabase) {
-        return setError(
+        setError(
             'La conexión con Supabase no está configurada.',
         );
+        return;
     }
 
     const originalButton = submitButton.innerHTML;
@@ -685,23 +327,18 @@ form.addEventListener('submit', async (event) => {
             mealGuests,
         } = validateBeforeSubmit(players);
 
-        const { data, error } =
-            await supabase.functions.invoke(
-                'create-registration',
-                {
-                    body: {
-                        event_slug: EVENT_SLUG,
-                        category,
-                        meal_players: mealPlayers,
-                        meal_guests: mealGuests,
-                        players,
-                        email_verification_ids: [
-                            emailVerification[1].id,
-                            emailVerification[2].id,
-                        ],
-                    },
+        const { data, error } = await supabase.functions.invoke(
+            'create-registration',
+            {
+                body: {
+                    event_slug: EVENT_SLUG,
+                    category,
+                    meal_players: mealPlayers,
+                    meal_guests: mealGuests,
+                    players,
                 },
-            );
+            },
+        );
 
         if (error) {
             throw new Error(
@@ -720,7 +357,12 @@ form.addEventListener('submit', async (event) => {
         }
 
         registrationCode.textContent =
-            data.registration_code || 'Registrada';
+            data.registration_code || 'Pendiente';
+
+        if (successMessage) {
+            successMessage.textContent = data.message ||
+                'Hemos recibido la inscripción. Cada jugador recibirá un enlace individual para verificar su correo electrónico. La inscripción quedará confirmada cuando ambos completen este paso.';
+        }
 
         registrationView.hidden = true;
         successPanel.hidden = false;
@@ -733,7 +375,7 @@ form.addEventListener('submit', async (event) => {
         });
     } catch (error) {
         setError(
-            getFunctionError(
+            await readFunctionError(
                 error,
                 'Ha ocurrido un error inesperado. Inténtalo de nuevo.',
             ),
@@ -741,7 +383,6 @@ form.addEventListener('submit', async (event) => {
     } finally {
         submitButton.disabled = false;
         submitButton.innerHTML = originalButton;
-
         renderIcons(submitButton);
     }
 });
@@ -749,20 +390,14 @@ form.addEventListener('submit', async (event) => {
 function updateRequiredMarkers() {
     form.querySelectorAll('label').forEach((label) => {
         const required = [
-            ...label.querySelectorAll(
-                'input, select, textarea',
-            ),
+            ...label.querySelectorAll('input, select, textarea'),
         ].some(
             (control) => control.required && !control.disabled,
         );
 
-        label.classList.toggle(
-            'has-required',
-            required,
-        );
+        label.classList.toggle('has-required', required);
     });
 }
 
 updateRequiredMarkers();
-
 [1, 2].forEach(updateGuardianVisibility);

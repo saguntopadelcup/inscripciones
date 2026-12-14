@@ -1,12 +1,11 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-// =====================================================
-// CONFIGURACIÓN
-// =====================================================
+import {
+  createClient,
+  type SupabaseClient,
+} from 'https://esm.sh/@supabase/supabase-js@2';
 
 const EVENT_SLUG = 'tercera-prueba-2027';
 const EVENT_DATE = '2027-01-23';
-
 const ALLOWED_CATEGORIES = ['1ª', '2ª', '3ª', '4ª'];
 
 const cors = {
@@ -21,13 +20,9 @@ const json = (body: unknown, status = 200) =>
     status,
     headers: {
       ...cors,
-      'Content-Type': 'application/json',
+      'Content-Type': 'application/json; charset=utf-8',
     },
   });
-
-// =====================================================
-// TIPOS
-// =====================================================
 
 type GuardianInput = {
   name?: string;
@@ -51,6 +46,8 @@ type PlayerInput = {
 type InsertedPlayer = {
   id: string;
   email: string;
+  full_name: string;
+  player_number: number;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -65,16 +62,13 @@ function asRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
-// =====================================================
-// UTILIDADES
-// =====================================================
-
 function clean(value: unknown, max = 120): string {
   return String(value ?? '').trim().slice(0, max);
 }
 
 function isValidEmail(email: string): boolean {
-  return /^\S+@\S+\.\S+$/.test(email);
+  return email.length <= 254 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
 function isValidPhone(phone: string): boolean {
@@ -88,10 +82,8 @@ function isValidDate(value: string): boolean {
 
   const date = new Date(`${value}T00:00:00Z`);
 
-  return (
-    !Number.isNaN(date.getTime()) &&
-    date.toISOString().slice(0, 10) === value
-  );
+  return !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value;
 }
 
 function calculateAge(
@@ -111,16 +103,10 @@ function calculateAge(
       reference.getUTCDate() >= birth.getUTCDate()
     );
 
-  if (!birthdayPassed) {
-    age--;
-  }
+  if (!birthdayPassed) age--;
 
   return age;
 }
-
-// =====================================================
-// VALIDACIÓN DE REPRESENTANTES LEGALES
-// =====================================================
 
 function validatePlayer(player: PlayerInput) {
   const birthDate = clean(player.birth_date, 10);
@@ -182,7 +168,6 @@ function validatePlayer(player: PlayerInput) {
     }
 
     return {
-      age,
       isMinor: true,
       guardian: {
         name: guardianName,
@@ -197,16 +182,105 @@ function validatePlayer(player: PlayerInput) {
   }
 
   return {
-    age,
     isMinor: false,
     guardian: null,
     imageConsent: player.image_consent === true,
   };
 }
 
-// =====================================================
-// FUNCIÓN PRINCIPAL
-// =====================================================
+/**
+ * Elimina únicamente una inscripción incompleta.
+ *
+ * Esta función solo se utiliza cuando todavía no se han
+ * completado los dos jugadores y sus notificaciones.
+ *
+ * Los errores de limpieza se registran individualmente
+ * para intentar completar todas las eliminaciones.
+ */
+async function deleteIncompleteRegistration(
+  db: SupabaseClient,
+  registrationId: string,
+): Promise<void> {
+  const { data: players, error: playersError } = await db
+    .from('players')
+    .select('id')
+    .eq('registration_id', registrationId);
+
+  let playerIds: string[] = [];
+
+  if (playersError) {
+    console.error(
+      'No se pudieron consultar los jugadores para limpiar:',
+      playersError,
+    );
+  } else {
+    playerIds = (
+      (players ?? []) as Array<{ id: string }>
+    ).map((player) => player.id);
+  }
+
+  if (playerIds.length > 0) {
+    const { error: verificationError } = await db
+      .from('email_link_verifications')
+      .delete()
+      .in('player_id', playerIds);
+
+    if (verificationError) {
+      console.error(
+        'Error eliminando verificaciones incompletas:',
+        verificationError,
+      );
+    }
+
+    const { error: consentError } = await db
+      .from('image_consents')
+      .delete()
+      .in('player_id', playerIds);
+
+    if (consentError) {
+      console.error(
+        'Error eliminando consentimientos incompletos:',
+        consentError,
+      );
+    }
+  }
+
+  const { error: notificationError } = await db
+    .from('notifications')
+    .delete()
+    .eq('registration_id', registrationId);
+
+  if (notificationError) {
+    console.error(
+      'Error eliminando notificaciones incompletas:',
+      notificationError,
+    );
+  }
+
+  const { error: playerDeleteError } = await db
+    .from('players')
+    .delete()
+    .eq('registration_id', registrationId);
+
+  if (playerDeleteError) {
+    console.error(
+      'Error eliminando jugadores incompletos:',
+      playerDeleteError,
+    );
+  }
+
+  const { error: registrationDeleteError } = await db
+    .from('registrations')
+    .delete()
+    .eq('id', registrationId);
+
+  if (registrationDeleteError) {
+    console.error(
+      'Error eliminando inscripción incompleta:',
+      registrationDeleteError,
+    );
+  }
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -222,11 +296,14 @@ Deno.serve(async (req) => {
 
   let registrationId: string | null = null;
 
-  try {
-    // -------------------------------------------------
-    // 1. RECIBIR Y VALIDAR SOLICITUD
-    // -------------------------------------------------
+  // Indica que ya están guardados los dos jugadores,
+  // sus consentimientos y sus notificaciones.
+  //
+  // A partir de ese momento nunca eliminaremos la inscripción
+  // por un fallo en el envío de los correos.
+  let registrationReadyForVerification = false;
 
+  try {
     const body = await req.json();
 
     if (
@@ -240,23 +317,17 @@ Deno.serve(async (req) => {
       }, 400);
     }
 
-    if (
-      !Array.isArray(body.players) ||
-      body.players.length !== 2
-    ) {
+    if (!Array.isArray(body.players) || body.players.length !== 2) {
       return json({
         success: false,
         message: 'Se necesitan los datos de los dos jugadores.',
       }, 400);
     }
 
-    // -------------------------------------------------
-    // 2. LIMPIAR DATOS DE LOS JUGADORES
-    // -------------------------------------------------
-
     const players: PlayerInput[] = body.players.map(
       (value: unknown) => {
         const p = asRecord(value);
+
         const guardian = p.guardian
           ? asRecord(p.guardian)
           : null;
@@ -288,10 +359,7 @@ Deno.serve(async (req) => {
       },
     );
 
-    // -------------------------------------------------
-    // 3. VALIDAR DATOS GENERALES
-    // -------------------------------------------------
-
+    // Validación de los dos jugadores.
     for (const player of players) {
       if (
         player.full_name.length < 3 ||
@@ -307,7 +375,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    // Evitar que ambos jugadores usen el mismo correo.
+    // Cada jugador debe tener una dirección diferente.
     if (players[0].email === players[1].email) {
       return json({
         success: false,
@@ -316,18 +384,9 @@ Deno.serve(async (req) => {
       }, 400);
     }
 
-    // -------------------------------------------------
-    // 4. VALIDAR EDAD Y REPRESENTANTES
-    // -------------------------------------------------
+    const playerValidations = players.map(validatePlayer);
 
-    const playerValidations = players.map((player) =>
-      validatePlayer(player)
-    );
-
-    // -------------------------------------------------
-    // 5. VALIDAR RESERVA DE COMIDA
-    // -------------------------------------------------
-
+    // Validación de comida.
     const mealPlayers = Number(body.meal_players);
     const mealGuests = Number(body.meal_guests);
 
@@ -343,40 +402,23 @@ Deno.serve(async (req) => {
       }, 400);
     }
 
-    // -------------------------------------------------
-    // 6. CANAL ÚNICO DE CONFIRMACIÓN: EMAIL
-    // -------------------------------------------------
-
-    // La confirmación se envía individualmente a la dirección
-    // que ha facilitado cada jugador. No se acepta un canal desde
-    // el navegador para impedir activar otros proveedores.
-
-    // -------------------------------------------------
-    // 7. CONECTAR CON SUPABASE
-    // -------------------------------------------------
-
+    // Configuración Supabase.
     const url = Deno.env.get('SUPABASE_URL');
     const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
     if (!url || !key) {
       throw new Error(
-        'Falta la configuración de Supabase en las variables de entorno.',
+        'Falta la configuración de Supabase.',
       );
     }
 
     const db = createClient(url, key);
 
-    // -------------------------------------------------
-    // 8. COMPROBAR DISPONIBILIDAD DEL EVENTO
-    // -------------------------------------------------
-
-    const {
-      data: event,
-      error: eventError,
-    } = await db
+    // Comprobar que el evento existe y está activo.
+    const { data: event, error: eventError } = await db
       .from('events')
       .select('id')
-      .eq('slug', body.event_slug)
+      .eq('slug', EVENT_SLUG)
       .eq('active', true)
       .single();
 
@@ -387,85 +429,40 @@ Deno.serve(async (req) => {
       }, 409);
     }
 
-    // -------------------------------------------------
-    // 8B. CONSUMIR LAS DOS VERIFICACIONES DE EMAIL
-    // -------------------------------------------------
-
-    const verificationIds = body.email_verification_ids;
-
-    if (
-      !Array.isArray(verificationIds) ||
-      verificationIds.length !== 2 ||
-      verificationIds.some(
-        (id: unknown) => typeof id !== 'string',
-      )
-    ) {
-      return json({
-        success: false,
-        message:
-          'Debes verificar el correo electrónico de ambos jugadores.',
-      }, 400);
-    }
-
-    const {
-      data: emailsVerified,
-      error: verificationError,
-    } = await db.rpc(
-      'consume_registration_email_verifications',
-      {
-        p_verification_ids: verificationIds,
-        p_emails: players.map((player) => player.email),
-      },
-    );
-
-    if (verificationError || emailsVerified !== true) {
-      console.error(
-        'Verificación de email rechazada:',
-        verificationError,
-      );
-
-      return json({
-        success: false,
-        message:
-          'La verificación de uno o ambos correos ha caducado o ya se ha utilizado. Vuelve a verificar ambos correos.',
-      }, 403);
-    }
-
-    // -------------------------------------------------
-    // 9. CREAR INSCRIPCIÓN
-    // -------------------------------------------------
-
+    // Crear código de inscripción.
     const registrationCode =
       `SPC-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
 
-    const {
-      data: registration,
-      error: registrationError,
-    } = await db
-      .from('registrations')
-      .insert({
-        registration_code: registrationCode,
-        event_id: event.id,
-        category: body.category,
-        meal_players: mealPlayers,
-        meal_guests: mealGuests,
-        confirmation_channel: 'email',
-      })
-      .select()
-      .single();
+    // Crear inscripción pendiente de verificación.
+    const { data: registration, error: registrationError } =
+      await db
+        .from('registrations')
+        .insert({
+          registration_code: registrationCode,
+          event_id: event.id,
+          category: body.category,
+          meal_players: mealPlayers,
+          meal_guests: mealGuests,
+          confirmation_channel: 'email',
+          status: 'pending_verification',
+        })
+        .select('id, registration_code')
+        .single();
 
     if (registrationError || !registration) {
       throw registrationError ??
-      new Error('No se ha podido crear la inscripción.');
+      new Error(
+        'No se ha podido crear la inscripción.',
+      );
     }
 
     registrationId = registration.id;
 
-    // -------------------------------------------------
-    // 10. GUARDAR JUGADORES Y CONSENTIMIENTOS
-    // -------------------------------------------------
-
     const insertedPlayers: InsertedPlayer[] = [];
+
+    // -----------------------------------------------------
+    // CREACIÓN DE LOS DOS JUGADORES
+    // -----------------------------------------------------
 
     for (let i = 0; i < 2; i++) {
       const player = players[i];
@@ -492,8 +489,9 @@ Deno.serve(async (req) => {
             guardian?.participation_authorized ?? false,
           guardian_data_consent:
             guardian?.data_consent ?? false,
+          email_verified_at: null,
         })
-        .select()
+        .select('id, email, full_name, player_number')
         .single();
 
       if (playerError || !insertedPlayer) {
@@ -503,15 +501,9 @@ Deno.serve(async (req) => {
         );
       }
 
-      insertedPlayers.push({
-        id: insertedPlayer.id,
-        email: insertedPlayer.email,
-      });
+      insertedPlayers.push(insertedPlayer);
 
-      // -----------------------------------------------
-      // 11. GUARDAR AUTORIZACIÓN DE IMAGEN
-      // -----------------------------------------------
-
+      // Guardar consentimiento de imagen.
       const { error: consentError } = await db
         .from('image_consents')
         .insert({
@@ -529,15 +521,12 @@ Deno.serve(async (req) => {
       }
     }
 
-    // -------------------------------------------------
-    // 12. GENERAR Y ENVIAR UN EMAIL POR JUGADOR
-    // -------------------------------------------------
+    // -----------------------------------------------------
+    // CREAR NOTIFICACIONES INDIVIDUALES
+    // -----------------------------------------------------
 
     for (const player of insertedPlayers) {
-      const {
-        data: notification,
-        error: notificationError,
-      } = await db
+      const { error: notificationError } = await db
         .from('notifications')
         .insert({
           registration_id: registration.id,
@@ -545,81 +534,120 @@ Deno.serve(async (req) => {
           channel: 'email',
           recipient: player.email,
           status: 'pending',
-        })
-        .select()
-        .single();
+        });
 
-      if (notificationError || !notification) {
-        // La inscripción ya está guardada. Un fallo de notificación
-        // no debe borrar ni invalidar la participación.
-        console.error(
-          'No se ha podido crear la notificación de email:',
-          notificationError,
-        );
-
-        continue;
+      if (notificationError) {
+        throw notificationError;
       }
+    }
 
+    // A partir de este punto la inscripción está completa.
+    // Los fallos de Resend NO deben eliminarla.
+    registrationReadyForVerification = true;
+
+    // -----------------------------------------------------
+    // ENVIAR ENLACES INDIVIDUALES DE VERIFICACIÓN
+    // -----------------------------------------------------
+
+    let verificationEmailsSent = 0;
+
+    const verificationEmailErrors: Array<{
+      player_number: number;
+      message: string;
+    }> = [];
+
+    for (const player of insertedPlayers) {
       try {
         const response = await fetch(
-          `${url}/functions/v1/send-notification`,
+          `${url}/functions/v1/send-email-verification`,
           {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${key}`,
-              'apikey': key,
+              Authorization: `Bearer ${key}`,
+              apikey: key,
             },
             body: JSON.stringify({
-              notification_id: notification.id,
+              player_id: player.id,
             }),
           },
         );
 
-        if (!response.ok) {
-          const message = await response.text();
+        const result = await response
+          .json()
+          .catch(() => ({}));
 
-          await db
-            .from('notifications')
-            .update({
-              status: 'error',
-              error_message: message.slice(0, 500),
-            })
-            .eq('id', notification.id);
+        if (!response.ok || result.success !== true) {
+          verificationEmailErrors.push({
+            player_number: player.player_number,
+            message:
+              result.message ??
+              `Error al enviar el correo (${response.status}).`,
+          });
+
+          console.error(
+            `No se pudo enviar el enlace al jugador ${player.player_number}:`,
+            result,
+          );
+
+          continue;
         }
-      } catch (error) {
-        await db
-          .from('notifications')
-          .update({
-            status: 'error',
-            error_message: String(error).slice(0, 500),
-          })
-          .eq('id', notification.id);
+
+        verificationEmailsSent++;
+      } catch (sendError) {
+        const message = sendError instanceof Error
+          ? sendError.message
+          : 'Error desconocido al enviar el correo.';
+
+        verificationEmailErrors.push({
+          player_number: player.player_number,
+          message,
+        });
+
+        console.error(
+          `Error de envío al jugador ${player.player_number}:`,
+          sendError,
+        );
       }
     }
 
-    // -------------------------------------------------
-    // 14. RESPUESTA CORRECTA
-    // -------------------------------------------------
+    // -----------------------------------------------------
+    // RESPUESTA
+    // -----------------------------------------------------
+
+    if (verificationEmailErrors.length > 0) {
+      return json({
+        success: true,
+        registration_code: registrationCode,
+        status: 'pending_verification',
+        verification_emails_sent: verificationEmailsSent,
+        verification_emails_failed:
+          verificationEmailErrors.length,
+        message:
+          'La inscripción se ha guardado correctamente, pero no se han podido enviar todos los enlaces de verificación. La organización podrá revisar y reenviar los correos pendientes.',
+      });
+    }
 
     return json({
       success: true,
       registration_code: registrationCode,
+      status: 'pending_verification',
+      verification_emails_sent: verificationEmailsSent,
+      verification_emails_failed: 0,
+      message:
+        'La inscripción se ha guardado. Cada jugador recibirá un correo individual para verificar su dirección.',
     });
-
   } catch (error) {
-    console.error(
-      'Error en create-registration:',
-      error,
-    );
+    console.error('create-registration:', error);
 
-    // -------------------------------------------------
-    // 15. LIMPIEZA SI FALLA EL PROCESO
-    // -------------------------------------------------
-
-    // Si la inscripción se creó pero falló el guardado
-    // posterior, intentamos eliminar los datos asociados.
-    if (registrationId) {
+    // Solo eliminar si la inscripción todavía no ha llegado
+    // a tener los dos jugadores y sus notificaciones guardados.
+    //
+    // Nunca borrar una inscripción por un fallo de Resend.
+    if (
+      registrationId &&
+      !registrationReadyForVerification
+    ) {
       try {
         const url = Deno.env.get('SUPABASE_URL');
         const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -627,37 +655,10 @@ Deno.serve(async (req) => {
         if (url && key) {
           const db = createClient(url, key);
 
-          const {
-            data: playersToDelete,
-          } = await db
-            .from('players')
-            .select('id')
-            .eq('registration_id', registrationId);
-
-          const playerIds =
-            playersToDelete?.map((player) => player.id) ?? [];
-
-          if (playerIds.length > 0) {
-            await db
-              .from('image_consents')
-              .delete()
-              .in('player_id', playerIds);
-
-            await db
-              .from('notifications')
-              .delete()
-              .eq('registration_id', registrationId);
-
-            await db
-              .from('players')
-              .delete()
-              .eq('registration_id', registrationId);
-          }
-
-          await db
-            .from('registrations')
-            .delete()
-            .eq('id', registrationId);
+          await deleteIncompleteRegistration(
+            db,
+            registrationId,
+          );
         }
       } catch (cleanupError) {
         console.error(
@@ -670,7 +671,9 @@ Deno.serve(async (req) => {
     return json({
       success: false,
       message:
-        'No se ha podido guardar la inscripción. Comprueba los datos e inténtalo de nuevo.',
+        error instanceof Error
+          ? error.message
+          : 'No se ha podido guardar la inscripción.',
     }, 500);
   }
 });

@@ -1,6 +1,5 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const EVENT_SLUG = 'tercera-prueba-2027';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const cors = {
     'Access-Control-Allow-Origin': '*',
@@ -19,13 +18,8 @@ function reply(body: unknown, status = 200) {
     });
 }
 
-function validEmail(value: string) {
-    return value.length <= 254 &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
-
-function escapeHtml(value: string) {
-    return value.replace(/[&<>"']/g, (character) => ({
+function escapeHtml(value: unknown): string {
+    return String(value ?? '').replace(/[&<>"']/g, (character) => ({
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',
@@ -34,28 +28,25 @@ function escapeHtml(value: string) {
     })[character] ?? character);
 }
 
-async function hashCode(
-    email: string,
-    code: string,
-    secret: string,
-) {
-    const value = new TextEncoder().encode(
-        `${secret}:${email}:${code}`,
-    );
+function createToken(): string {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
 
-    const digest = await crypto.subtle.digest('SHA-256', value);
+    return Array.from(
+        bytes,
+        (byte) => byte.toString(16).padStart(2, '0'),
+    ).join('');
+}
+
+async function hashToken(token: string): Promise<string> {
+    const digest = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(token),
+    );
 
     return Array.from(
         new Uint8Array(digest),
         (byte) => byte.toString(16).padStart(2, '0'),
     ).join('');
-}
-
-function createCode() {
-    const random = new Uint32Array(1);
-    crypto.getRandomValues(random);
-
-    return String(random[0] % 1_000_000).padStart(6, '0');
 }
 
 Deno.serve(async (req) => {
@@ -71,69 +62,107 @@ Deno.serve(async (req) => {
     }
 
     try {
-        const body = await req.json();
-
-        const email = String(body.email ?? '')
-            .trim()
-            .toLowerCase();
-
-        const playerNumber = Number(body.player_number);
-
-        if (
-            body.event_slug !== EVENT_SLUG ||
-            ![1, 2].includes(playerNumber) ||
-            !validEmail(email)
-        ) {
-            return reply({
-                success: false,
-                message: 'Introduce un correo electrónico válido.',
-            }, 400);
-        }
-
-        const supabaseUrl = Deno.env.get('SUPABASE_URL');
+        const url = Deno.env.get('SUPABASE_URL');
         const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
         const resendKey = Deno.env.get('RESEND_API_KEY');
         const from = Deno.env.get('RESEND_FROM_EMAIL');
-        const pepper = Deno.env.get('EMAIL_VERIFICATION_SECRET');
 
-        if (
-            !supabaseUrl ||
-            !serviceKey ||
-            !resendKey ||
-            !from ||
-            !pepper
-        ) {
-            throw new Error(
-                'Falta configurar uno o varios secretos de Supabase o Resend.',
-            );
+        if (!url || !serviceKey || !resendKey || !from) {
+            throw new Error('Falta configurar Supabase o Resend.');
         }
 
-        const db = createClient(supabaseUrl, serviceKey);
+        // Solo permite llamadas internas desde otras funciones Edge.
+        const authorization = req.headers.get('Authorization') ?? '';
 
+        if (authorization !== `Bearer ${serviceKey}`) {
+            return reply({
+                success: false,
+                message: 'No autorizado.',
+            }, 401);
+        }
+
+        const body = await req.json();
+        const playerId = String(body.player_id ?? '').trim();
+
+        if (!/^[0-9a-f-]{36}$/i.test(playerId)) {
+            return reply({
+                success: false,
+                message: 'El identificador del jugador no es válido.',
+            }, 400);
+        }
+
+        const db = createClient(url, serviceKey);
+
+        const { data: player, error: playerError } = await db
+            .from('players')
+            .select(
+                'id, registration_id, player_number, full_name, email, email_verified_at',
+            )
+            .eq('id', playerId)
+            .single();
+
+        if (playerError || !player) {
+            return reply({
+                success: false,
+                message: 'No se ha encontrado el jugador.',
+            }, 404);
+        }
+
+        if (player.email_verified_at) {
+            return reply({
+                success: true,
+                already_verified: true,
+                message: 'Este correo ya está verificado.',
+            });
+        }
+
+        const { data: registration, error: registrationError } = await db
+            .from('registrations')
+            .select('id, status, registration_code')
+            .eq('id', player.registration_id)
+            .single();
+
+        if (
+            registrationError ||
+            !registration ||
+            registration.status !== 'pending_verification'
+        ) {
+            return reply({
+                success: false,
+                message: 'La inscripción no está pendiente de verificación.',
+            }, 409);
+        }
+
+        const email = String(player.email ?? '').trim().toLowerCase();
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return reply({
+                success: false,
+                message: 'La dirección de correo no es válida.',
+            }, 400);
+        }
+
+        // Límite básico: máximo 5 enlaces por jugador y hora,
+        // con al menos 60 segundos entre envíos.
         const oneHourAgo = new Date(
             Date.now() - 60 * 60 * 1000,
         ).toISOString();
 
-        const {
-            data: recent,
-            error: rateError,
-        } = await db
-            .from('email_verifications')
+        const { data: recent, error: recentError } = await db
+            .from('email_link_verifications')
             .select('id, created_at')
-            .eq('email', email)
+            .eq('player_id', player.id)
             .gte('created_at', oneHourAgo)
             .order('created_at', { ascending: false })
             .limit(5);
 
-        if (rateError) {
-            throw rateError;
-        }
+        if (recentError) throw recentError;
 
         if ((recent?.length ?? 0) >= 5) {
             return reply({
                 success: false,
                 message:
-                    'Has solicitado demasiados códigos. Inténtalo más tarde.',
+                    'Se han solicitado demasiados enlaces. Inténtalo más tarde.',
             }, 429);
         }
 
@@ -145,74 +174,113 @@ Deno.serve(async (req) => {
         ) {
             return reply({
                 success: false,
-                message:
-                    'Espera un minuto antes de solicitar otro código.',
+                message: 'Espera un minuto antes de solicitar otro enlace.',
             }, 429);
         }
 
-        // Invalidar códigos anteriores todavía no consumidos para esta dirección.
-        const {
-            error: invalidateError,
-        } = await db
-            .from('email_verifications')
+        // Invalidar enlaces anteriores no utilizados del mismo jugador.
+        const { error: invalidateError } = await db
+            .from('email_link_verifications')
             .update({
                 consumed_at: new Date().toISOString(),
             })
-            .eq('email', email)
+            .eq('player_id', player.id)
             .is('consumed_at', null);
 
-        if (invalidateError) {
-            throw invalidateError;
-        }
+        if (invalidateError) throw invalidateError;
 
-        const code = createCode();
-
-        const codeHash = await hashCode(
-            email,
-            code,
-            pepper,
-        );
+        const token = createToken();
+        const tokenHash = await hashToken(token);
 
         const expiresAt = new Date(
-            Date.now() + 10 * 60 * 1000,
+            Date.now() + 24 * 60 * 60 * 1000,
         ).toISOString();
 
-        const {
-            data: verification,
-            error: insertError,
-        } = await db
-            .from('email_verifications')
+        const { data: verification, error: insertError } = await db
+            .from('email_link_verifications')
             .insert({
-                email,
-                code_hash: codeHash,
+                player_id: player.id,
+                token_hash: tokenHash,
                 expires_at: expiresAt,
-                attempts: 0,
             })
             .select('id')
             .single();
 
         if (insertError || !verification) {
             throw insertError ??
-            new Error('No se pudo crear la verificación.');
+            new Error('No se ha podido crear el enlace de verificación.');
         }
 
+        const verificationUrl =
+            `${url}/functions/v1/verify-email-verification?token=${token}`;
+
+        const safeName = escapeHtml(player.full_name);
         const safeEmail = escapeHtml(email);
 
         const html = `
-      <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#0D1B2A;line-height:1.6">
-        <div style="background:#0D1B2A;padding:24px;border-radius:14px;color:#fff">
-          <p style="margin:0;color:#F6B5AF;font-size:12px;letter-spacing:2px">SAGUNTO PADEL CUP</p>
-          <h1 style="margin:8px 0 0;font-size:24px">Verifica tu correo</h1>
-        </div>
-        <p>Has solicitado verificar esta dirección para la inscripción de la tercera prueba.</p>
-        <p style="font-size:12px;color:#667085">Correo: ${safeEmail} · Jugador ${playerNumber}</p>
-        <div style="margin:24px 0;padding:20px;text-align:center;background:#F4F6F5;border-radius:12px">
-          <div style="font-size:12px;color:#667085;letter-spacing:2px">TU CÓDIGO</div>
-          <div style="font-size:34px;font-weight:700;letter-spacing:8px;color:#F0443A">${code}</div>
-        </div>
-        <p>El código caduca en 10 minutos y solo puede utilizarse una vez. Si no has solicitado esta verificación, puedes ignorar este mensaje.</p>
-        <p style="color:#667085;font-size:12px">Sagunto Padel Cup</p>
-      </div>`;
+      <!doctype html>
+      <html lang="es">
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>Verifica tu correo</title>
+      </head>
+      <body style="margin:0;padding:24px;background:#FAFAF9;font-family:Arial,sans-serif;color:#0D1B2A">
+        <main style="max-width:560px;margin:0 auto;background:#FFFFFF;border-radius:16px;overflow:hidden">
+          <header style="padding:28px;background:#0D1B2A;color:#FFFFFF">
+            <p style="margin:0;color:#F6B5AF;font-size:12px;letter-spacing:2px">SAGUNTO PADEL CUP</p>
+            <h1 style="margin:12px 0 0;font-size:25px">Confirma tu correo electrónico</h1>
+          </header>
+
+          <section style="padding:28px;line-height:1.6">
+            <p>Hola, ${safeName}.</p>
+
+            <p>
+              Hemos recibido tus datos para la inscripción en la
+              tercera prueba de Sagunto Padel Cup.
+            </p>
+
+            <p>
+              Para comprobar que tienes acceso a esta dirección,
+              confirma tu correo pulsando el botón:
+            </p>
+
+            <p style="text-align:center;margin:30px 0">
+              <a
+                href="${verificationUrl}"
+                style="display:inline-block;background:#F0443A;color:#FFFFFF;text-decoration:none;padding:15px 24px;border-radius:9px;font-weight:bold"
+              >
+                Confirmar mi correo electrónico
+              </a>
+            </p>
+
+            <p style="font-size:13px;color:#667085">
+              Dirección: ${safeEmail}<br>
+              Jugador ${player.player_number}<br>
+              El enlace caduca en 24 horas y solo puede utilizarse una vez.
+            </p>
+
+            <p style="font-size:13px;color:#667085">
+              Si no has solicitado esta inscripción, puedes ignorar este mensaje.
+            </p>
+          </section>
+        </main>
+      </body>
+      </html>
+    `;
+
+        const text = [
+            `Hola, ${player.full_name}.`,
+            '',
+            'Hemos recibido tus datos para la inscripción en la tercera prueba de Sagunto Padel Cup.',
+            '',
+            'Confirma tu dirección de correo electrónico abriendo este enlace:',
+            verificationUrl,
+            '',
+            'El enlace caduca en 24 horas y solo puede utilizarse una vez.',
+            '',
+            'Si no has solicitado esta inscripción, puedes ignorar este mensaje.',
+        ].join('\n');
 
         const sendResponse = await fetch(
             'https://api.resend.com/emails',
@@ -225,9 +293,8 @@ Deno.serve(async (req) => {
                 body: JSON.stringify({
                     from,
                     to: [email],
-                    subject: 'Verifica tu correo · Sagunto Padel Cup',
-                    text:
-                        `Tu código de verificación de Sagunto Padel Cup es ${code}. Caduca en 10 minutos.`,
+                    subject: 'Confirma tu correo · Sagunto Padel Cup',
+                    text,
                     html,
                 }),
             },
@@ -237,8 +304,10 @@ Deno.serve(async (req) => {
 
         if (!sendResponse.ok) {
             await db
-                .from('email_verifications')
-                .delete()
+                .from('email_link_verifications')
+                .update({
+                    consumed_at: new Date().toISOString(),
+                })
                 .eq('id', verification.id);
 
             throw new Error(
@@ -249,20 +318,18 @@ Deno.serve(async (req) => {
 
         return reply({
             success: true,
-            verification_id: verification.id,
-            expires_in_seconds: 600,
+            message: 'Enlace de verificación enviado.',
+            expires_in_seconds: 86400,
         });
     } catch (error) {
-        const message = error instanceof Error
-            ? error.message
-            : String(error);
-
-        console.error('send-email-verification:', message);
+        console.error('send-email-verification:', error);
 
         return reply({
             success: false,
             message:
-                'No se ha podido enviar el código. Comprueba el correo e inténtalo de nuevo.',
+                error instanceof Error
+                    ? error.message
+                    : 'No se ha podido enviar el enlace de verificación.',
         }, 500);
     }
 });
