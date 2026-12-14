@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Administración | Sagunto Padel Cup</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="../css/variables.css">
+    <link rel="stylesheet" href="../css/base.css">
+    <link rel="stylesheet" href="../css/admin.css">
+</head>
+
+<body class="admin-page">
+    <div class="admin-layout">
+        <aside class="sidebar">
+            <a class="brand" href="../" aria-label="Sagunto Padel Cup">
+                <img class="brand-logo sidebar-logo" src="../assets/sagunto-padel-cup-logo.webp"
+                    alt="Sagunto Padel Cup">
+            </a>
+            <p class="sidebar-label">ORGANIZACIÓN</p>
+            <nav>
+                <a class="active" href="index.html"><i data-lucide="layout-dashboard"></i><span>Resumen</span></a>
+                <a href="#registrations"><i data-lucide="clipboard-list"></i><span>Inscripciones</span></a>
+                <a href="#meals"><i data-lucide="utensils"></i><span>Comidas</span></a>
+                <a href="#consents"><i data-lucide="shield-check"></i><span>Consentimientos</span></a>
+                <a href="#notifications"><i data-lucide="bell"></i><span>Notificaciones</span></a>
+            </nav>
+            <div class="sidebar-bottom">
+                <span>3.ª PRUEBA · 2027</span>
+                <button id="logout-button" class="logout-button">Cerrar sesión</button>
+            </div>
+        </aside>
+
+        <main class="admin-main">
+            <header class="admin-topbar">
+                <div>
+                    <p class="eyebrow coral-text">PANEL DE ORGANIZACIÓN</p>
+                    <h1>Resumen general</h1>
+                </div>
+                <div class="admin-user">
+                    <span class="admin-avatar">A</span>
+                    <span>Administrador</span>
+                </div>
+            </header>
+
+            <div id="admin-error" class="form-error"></div>
+
+            <section class="stats-grid">
+                <article class="stat-card">
+                    <span>PAREJAS INSCRITAS</span>
+                    <strong id="stat-pairs">—</strong>
+                    <small>Inscripciones registradas</small>
+                </article>
+                <article class="stat-card">
+                    <span>JUGADORES</span>
+                    <strong id="stat-players">—</strong>
+                    <small>Participantes</small>
+                </article>
+                <article class="stat-card">
+                    <span>COMENSALES</span>
+                    <strong id="stat-diners">—</strong>
+                    <small>Jugadores y acompañantes</small>
+                </article>
+                <article class="stat-card">
+                    <span>ACOMPAÑANTES</span>
+                    <strong id="stat-guests">—</strong>
+                    <small>Reservas de comida</small>
+                </article>
+            </section>
+
+            <section class="admin-section" id="registrations">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow coral-text">BASE DE PARTICIPANTES</p>
+                        <h2>Inscripciones</h2>
+                    </div>
+                    <button id="export-csv" class="secondary-button">
+                        <i data-lucide="download"></i> Exportar CSV
+                    </button>
+                </div>
+                <div class="toolbar">
+                    <input id="search-input" placeholder="Buscar por pareja, teléfono o código…">
+                    <select id="category-filter">
+                        <option value="">Todas las categorías</option>
+                        <option>1ª</option>
+                        <option>2ª</option>
+                        <option>3ª</option>
+                        <option>4ª</option>
+                    </select>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Identificador / Pareja</th>
+                                <th>Categoría</th>
+                                <th>Jugadores comida</th>
+                                <th>Acompañantes</th>
+                                <th>Confirmación</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="registration-rows">
+                            <tr>
+                                <td colspan="6" class="empty-cell">Cargando inscripciones…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="meals">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow coral-text">ORGANIZACIÓN DE COMIDA</p>
+                        <h2>Reservas de paella</h2>
+                    </div>
+                    <button id="export-meals" class="secondary-button">
+                        <i data-lucide="download"></i> Exportar comidas
+                    </button>
+                </div>
+                <div class="meal-summary">
+                    <div><span>Jugadores</span><strong id="meal-player-total">—</strong></div>
+                    <div><span>Acompañantes</span><strong id="meal-guest-total">—</strong></div>
+                    <div><span>Total comensales</span><strong id="meal-total">—</strong></div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Pareja</th>
+                                <th>Jugadores</th>
+                                <th>Acompañantes</th>
+                                <th>Total</th>
+                            </tr>
+                        </thead>
+                        <tbody id="meal-rows">
+                            <tr>
+                                <td colspan="4" class="empty-cell">Cargando reservas…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="consents">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow coral-text">PRIVACIDAD</p>
+                        <h2>Consentimientos</h2>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Jugador</th>
+                                <th>Información leída</th>
+                                <th>Uso promocional</th>
+                                <th>Fecha</th>
+                            </tr>
+                        </thead>
+                        <tbody id="consent-rows">
+                            <tr>
+                                <td colspan="4" class="empty-cell">Cargando consentimientos…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section class="admin-section" id="notifications">
+                <div class="section-heading">
+                    <div>
+                        <p class="eyebrow coral-text">COMUNICACIONES</p>
+                        <h2>Últimas notificaciones</h2>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Canal</th>
+                                <th>Destinatario</th>
+                                <th>Estado</th>
+                                <th>Fecha</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="notification-rows">
+                            <tr>
+                                <td colspan="4" class="empty-cell">Cargando notificaciones…</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <dialog id="edit-dialog" class="edit-dialog">
+        <form id="edit-form">
+            <div class="dialog-head">
+                <h2>Editar inscripción</h2>
+                <button type="button" id="close-dialog" class="icon-button" aria-label="Cerrar">
+                    <i data-lucide="x"></i>
+                </button>
+            </div>
+            <input type="hidden" name="id">
+            <label>Categoría
+                <select name="category">
+                    <option>1ª</option>
+                    <option>2ª</option>
+                    <option>3ª</option>
+                    <option>4ª</option>
+                </select>
+            </label>
+            <label>Jugadores que comen
+                <select name="meal_players">
+                    <option value="0">0</option>
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                </select>
+            </label>
+            <label>Acompañantes
+                <input type="number" name="meal_guests" min="0" step="1" required>
+            </label>
+            <div id="edit-error" class="form-error"></div>
+            <button class="primary-button" type="submit">GUARDAR CAMBIOS</button>
+        </form>
+    </dialog>
+
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            if (window.lucide) lucide.createIcons();
+        });
+    </script>
+    <script type="module" src="../js/admin/dashboard.js"></script>
+</body>
+
+</html>

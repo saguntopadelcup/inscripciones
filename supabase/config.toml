@@ -1,0 +1,7 @@
+project_id = "sagunto-padel-cup"
+
+[functions.create-registration]
+verify_jwt = false
+
+[functions.send-notification]
+verify_jwt = true

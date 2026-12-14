@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+build/
+.vite/
+.DS_Store
+Thumbs.db
+*.log
+supabase/.temp/
+
+revision-archivos-spc.txt
+spc-inscripciones-actual.zip

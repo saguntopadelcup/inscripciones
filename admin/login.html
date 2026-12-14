@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="es">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Acceso organización | SPC</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="../css/variables.css">
+    <link rel="stylesheet" href="../css/base.css">
+    <link rel="stylesheet" href="../css/admin.css">
+</head>
+
+<body class="login-page">
+    <main class="login-card">
+        <a class="brand dark-brand" href="../" aria-label="Sagunto Padel Cup">
+            <img class="brand-logo login-logo" src="../assets/sagunto-padel-cup-logo.webp" alt="Sagunto Padel Cup">
+        </a>
+        <p class="eyebrow coral-text">ZONA RESTRINGIDA</p>
+        <h1>Acceso organización</h1>
+        <p class="muted">Panel privado exclusivo para el administrador.</p>
+
+        <form id="login-form">
+            <label>Correo electrónico
+                <input type="email" name="email" autocomplete="username" required>
+            </label>
+            <label>Contraseña
+                <input type="password" name="password" autocomplete="current-password" required>
+            </label>
+            <div id="login-error" class="form-error" role="alert"></div>
+            <button class="primary-button" type="submit">
+                ACCEDER AL PANEL <i data-lucide="arrow-up-right" aria-hidden="true"></i>
+            </button>
+        </form>
+
+        <a class="back-link" href="../">← Volver a inscripción pública</a>
+    </main>
+
+    <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", () => {
+            if (window.lucide) lucide.createIcons();
+        });
+    </script>
+    <script type="module" src="../js/admin/login.js"></script>
+</body>
+
+</html>

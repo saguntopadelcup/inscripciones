@@ -1,0 +1,123 @@
+<div class="player-grid">
+
+  <fieldset class="player-card">
+    <legend>JUGADOR 1</legend>
+
+    <label>Nombre y apellidos
+      <input name="player1_name" required maxlength="120">
+    </label>
+
+    <label>Fecha de nacimiento
+      <input name="player1_birth_date" type="date" required max="2027-01-23">
+    </label>
+
+    <label>Correo electrónico
+      <input name="player1_email" type="email" autocomplete="email" required maxlength="254">
+    </label>
+
+    <label>Teléfono móvil
+      <input name="player1_phone" type="tel" autocomplete="tel" required maxlength="20">
+    </label>
+
+    <div class="guardian-fields" id="player1-guardian" hidden>
+      <h4>Representante legal del jugador 1</h4>
+
+      <label>Nombre y apellidos del representante
+        <input name="player1_guardian_name" maxlength="120">
+      </label>
+
+      <label>Correo electrónico del representante
+        <input name="player1_guardian_email" type="email" maxlength="254">
+      </label>
+
+      <label>Teléfono del representante
+        <input name="player1_guardian_phone" type="tel" maxlength="20">
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" name="player1_guardian_authorization">
+        <span>
+          Declaro que soy representante legal del participante y que
+          autorizo su participación en la prueba.
+        </span>
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" name="player1_guardian_data_consent">
+        <span>
+          Cuando sea necesario, otorgo el consentimiento para el tratamiento
+          de los datos personales del menor.
+        </span>
+      </label>
+
+      <label class="check-row optional-check">
+        <input type="checkbox" name="player1_guardian_image_consent">
+        <span>
+          Autorizo voluntariamente la publicación de imágenes del menor
+          en los canales oficiales de Sagunto Padel Cup.
+        </span>
+      </label>
+    </div>
+  </fieldset>
+
+  <fieldset class="player-card">
+    <legend>JUGADOR 2</legend>
+
+    <label>Nombre y apellidos
+      <input name="player2_name" required maxlength="120">
+    </label>
+
+    <label>Fecha de nacimiento
+      <input name="player2_birth_date" type="date" required max="2027-01-23">
+    </label>
+
+    <label>Correo electrónico
+      <input name="player2_email" type="email" autocomplete="email" required maxlength="254">
+    </label>
+
+    <label>Teléfono móvil
+      <input name="player2_phone" type="tel" autocomplete="tel" required maxlength="20">
+    </label>
+
+    <div class="guardian-fields" id="player2-guardian" hidden>
+      <h4>Representante legal del jugador 2</h4>
+
+      <label>Nombre y apellidos del representante
+        <input name="player2_guardian_name" maxlength="120">
+      </label>
+
+      <label>Correo electrónico del representante
+        <input name="player2_guardian_email" type="email" maxlength="254">
+      </label>
+
+      <label>Teléfono del representante
+        <input name="player2_guardian_phone" type="tel" maxlength="20">
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" name="player2_guardian_authorization">
+        <span>
+          Declaro que soy representante legal del participante y que
+          autorizo su participación en la prueba.
+        </span>
+      </label>
+
+      <label class="check-row">
+        <input type="checkbox" name="player2_guardian_data_consent">
+        <span>
+          Cuando sea necesario, otorgo el consentimiento para el tratamiento
+          de los datos personales del menor.
+        </span>
+      </label>
+
+      <label class="check-row optional-check">
+        <input type="checkbox" name="player2_guardian_image_consent">
+        <span>
+          Autorizo voluntariamente la publicación de imágenes del menor
+          en los canales oficiales de Sagunto Padel Cup.
+        </span>
+      </label>
+    </div>
+  </fieldset>
+
+</div>
