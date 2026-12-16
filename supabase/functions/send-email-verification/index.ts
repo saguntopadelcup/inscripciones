@@ -1,5 +1,6 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { sendGmailMessage } from '../_shared/gmail.ts';
 
 const cors = {
     'Access-Control-Allow-Origin': '*',
@@ -64,11 +65,9 @@ Deno.serve(async (req) => {
     try {
         const url = Deno.env.get('SUPABASE_URL');
         const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-        const resendKey = Deno.env.get('RESEND_API_KEY');
-        const from = Deno.env.get('RESEND_FROM_EMAIL');
 
-        if (!url || !serviceKey || !resendKey || !from) {
-            throw new Error('Falta configurar Supabase o Resend.');
+        if (!url || !serviceKey) {
+            throw new Error('Falta la configuración de Supabase.');
         }
 
         // Solo permite llamadas internas desde otras funciones Edge.
@@ -135,14 +134,17 @@ Deno.serve(async (req) => {
 
         const email = String(player.email ?? '').trim().toLowerCase();
 
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        if (
+            email.length > 254 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+        ) {
             return reply({
                 success: false,
                 message: 'La dirección de correo no es válida.',
             }, 400);
         }
 
-        // Límite básico: máximo 5 enlaces por jugador y hora,
+        // Máximo 5 enlaces por jugador y hora,
         // con al menos 60 segundos entre envíos.
         const oneHourAgo = new Date(
             Date.now() - 60 * 60 * 1000,
@@ -211,9 +213,13 @@ Deno.serve(async (req) => {
             new Error('No se ha podido crear el enlace de verificación.');
         }
 
-        const verificationUrl =
-            `${url}/functions/v1/verify-email-verification?token=${token}`;
+        const appUrl = (
+            Deno.env.get('APP_URL') ?? 'https://inscripciones-tau.vercel.app'
+        ).replace(/\/+$/, '');
 
+        const verificationUrl =
+            `${appUrl}/verificar-correo.html?token=${token}`;
+            
         const safeName = escapeHtml(player.full_name);
         const safeEmail = escapeHtml(email);
 
@@ -282,27 +288,18 @@ Deno.serve(async (req) => {
             'Si no has solicitado esta inscripción, puedes ignorar este mensaje.',
         ].join('\n');
 
-        const sendResponse = await fetch(
-            'https://api.resend.com/emails',
-            {
-                method: 'POST',
-                headers: {
-                    Authorization: `Bearer ${resendKey}`,
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                    from,
-                    to: [email],
-                    subject: 'Confirma tu correo · Sagunto Padel Cup',
-                    text,
-                    html,
-                }),
-            },
-        );
+        let gmailMessageId: string;
 
-        const sendData = await sendResponse.json().catch(() => ({}));
+        try {
+            const sent = await sendGmailMessage({
+                to: email,
+                subject: 'Confirma tu correo · Sagunto Padel Cup',
+                text,
+                html,
+            });
 
-        if (!sendResponse.ok) {
+            gmailMessageId = sent.id;
+        } catch (sendError) {
             await db
                 .from('email_link_verifications')
                 .update({
@@ -310,11 +307,16 @@ Deno.serve(async (req) => {
                 })
                 .eq('id', verification.id);
 
-            throw new Error(
-                sendData.message ??
-                `Resend ha devuelto el estado ${sendResponse.status}.`,
-            );
+            throw sendError;
         }
+
+        console.info(
+            'Enlace de verificación enviado mediante Gmail.',
+            {
+                player_id: player.id,
+                message_id: gmailMessageId,
+            },
+        );
 
         return reply({
             success: true,
