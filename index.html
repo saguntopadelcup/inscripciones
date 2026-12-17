@@ -361,23 +361,29 @@
             </div>
 
             <div class="meal-grid">
-              <label>
-                Jugadores que se quedan a comer *
-                <select name="meal_players" required>
-                  <option value="0">Ninguno</option>
-                  <option value="1">1 jugador</option>
-                  <option value="2">2 jugadores</option>
-                </select>
+              <div class="meal-player-options">
+                <p class="meal-field-title">Menú para jugadores</p>
+
+                <label class="check-row">
+                  <input type="checkbox" name="meal_player_1">
+                  <span>Jugador 1 quiere menú (5 €)</span>
+                </label>
+
+                <label class="check-row">
+                  <input type="checkbox" name="meal_player_2">
+                  <span>Jugador 2 quiere menú (5 €)</span>
+                </label>
+
                 <small>
-                  Selecciona cuántos de los dos jugadores quieren menú.
+                  Indica por separado si cada jugador se queda a comer.
                 </small>
-              </label>
+              </div>
 
               <label>
                 Número de acompañantes *
                 <input name="meal_guests" type="number" min="0" max="999" step="1" value="0" required>
                 <small>
-                  Los acompañantes no necesitan estar inscritos en el torneo.
+                  8 € por acompañante. No es necesario que estén inscritos en el torneo.
                 </small>
               </label>
             </div>

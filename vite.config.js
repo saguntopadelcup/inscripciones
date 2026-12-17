@@ -7,9 +7,20 @@ export default defineConfig({
         rollupOptions: {
             input: {
                 main: resolve(process.cwd(), 'index.html'),
+
                 verificarCorreo: resolve(
                     process.cwd(),
                     'verificar-correo.html',
+                ),
+
+                admin: resolve(
+                    process.cwd(),
+                    'admin/index.html',
+                ),
+
+                adminLogin: resolve(
+                    process.cwd(),
+                    'admin/login.html',
                 ),
             },
         },

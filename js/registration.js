@@ -1,4 +1,3 @@
-
 import { supabase } from './supabase.js';
 import {
     createIcons,
@@ -261,14 +260,10 @@ function validateBeforeSubmit(players) {
         throw new Error('Selecciona una categoría válida.');
     }
 
-    const mealPlayers = Number(field('meal_players').value);
+    const mealPlayer1 = field('meal_player_1').checked;
+    const mealPlayer2 = field('meal_player_2').checked;
+    const mealPlayers = Number(mealPlayer1) + Number(mealPlayer2);
     const mealGuests = Number(field('meal_guests').value);
-
-    if (![0, 1, 2].includes(mealPlayers)) {
-        throw new Error(
-            'Selecciona una cantidad válida de menús para jugadores.',
-        );
-    }
 
     if (
         !Number.isInteger(mealGuests) ||
@@ -282,6 +277,8 @@ function validateBeforeSubmit(players) {
 
     return {
         category,
+        mealPlayer1,
+        mealPlayer2,
         mealPlayers,
         mealGuests,
     };
@@ -323,6 +320,8 @@ form.addEventListener('submit', async (event) => {
 
         const {
             category,
+            mealPlayer1,
+            mealPlayer2,
             mealPlayers,
             mealGuests,
         } = validateBeforeSubmit(players);
@@ -333,6 +332,9 @@ form.addEventListener('submit', async (event) => {
                 body: {
                     event_slug: EVENT_SLUG,
                     category,
+                    meal_player_1: mealPlayer1,
+                    meal_player_2: mealPlayer2,
+                    // Se mantiene el total para compatibilidad con la Edge Function actual.
                     meal_players: mealPlayers,
                     meal_guests: mealGuests,
                     players,

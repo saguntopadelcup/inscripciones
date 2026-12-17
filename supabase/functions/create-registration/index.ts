@@ -257,6 +257,20 @@ async function deleteIncompleteRegistration(
     );
   }
 
+  // Eliminar primero los conceptos económicos de la inscripción.
+  // Esta tabla se incorpora con la migración 0006.
+  const { error: chargesError } = await db
+    .from('registration_charges')
+    .delete()
+    .eq('registration_id', registrationId);
+
+  if (chargesError) {
+    console.error(
+      'Error eliminando conceptos económicos incompletos:',
+      chargesError,
+    );
+  }
+
   const { error: playerDeleteError } = await db
     .from('players')
     .delete()
@@ -386,12 +400,31 @@ Deno.serve(async (req) => {
 
     const playerValidations = players.map(validatePlayer);
 
-    // Validación de comida.
-    const mealPlayers = Number(body.meal_players);
+    // -----------------------------------------------------
+    // VALIDACIÓN DE COMIDA
+    // -----------------------------------------------------
+
+    if (
+      typeof body.meal_player_1 !== 'boolean' ||
+      typeof body.meal_player_2 !== 'boolean'
+    ) {
+      return json({
+        success: false,
+        message:
+          'Debes indicar individualmente si cada jugador quiere menú.',
+      }, 400);
+    }
+
+    const mealPlayer1 = body.meal_player_1;
+    const mealPlayer2 = body.meal_player_2;
+
+    const mealPlayers =
+      Number(mealPlayer1) + Number(mealPlayer2);
+    const submittedMealPlayers = Number(body.meal_players);
     const mealGuests = Number(body.meal_guests);
 
     if (
-      ![0, 1, 2].includes(mealPlayers) ||
+      submittedMealPlayers !== mealPlayers ||
       !Number.isInteger(mealGuests) ||
       mealGuests < 0 ||
       mealGuests > 999
@@ -441,6 +474,8 @@ Deno.serve(async (req) => {
           registration_code: registrationCode,
           event_id: event.id,
           category: body.category,
+          meal_player_1: mealPlayer1,
+          meal_player_2: mealPlayer2,
           meal_players: mealPlayers,
           meal_guests: mealGuests,
           confirmation_channel: 'email',
@@ -541,8 +576,39 @@ Deno.serve(async (req) => {
       }
     }
 
-    // A partir de este punto la inscripción está completa.
-    // Los fallos de Resend NO deben eliminarla.
+    // -----------------------------------------------------
+    // GENERAR CONCEPTOS ECONÓMICOS
+    // -----------------------------------------------------
+
+    const { error: chargesError } = await db.rpc(
+      'generate_registration_charges',
+      {
+        p_registration_id: registration.id,
+      },
+    );
+
+    if (chargesError) {
+      console.error(
+        'Error generando los conceptos económicos:',
+        chargesError,
+      );
+
+      throw new Error(
+        'No se pudieron preparar los importes de la inscripción.',
+      );
+    }
+
+    // -----------------------------------------------------
+    // INSCRIPCIÓN COMPLETA
+    // -----------------------------------------------------
+
+    // A partir de este punto están guardados:
+    // - Los dos jugadores.
+    // - Los consentimientos.
+    // - Las notificaciones.
+    // - Los cinco conceptos económicos.
+    //
+    // Los fallos de envío de correo NO deben eliminarla.
     registrationReadyForVerification = true;
 
     // -----------------------------------------------------
