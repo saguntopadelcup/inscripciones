@@ -1,23 +1,1153 @@
 import { supabase } from '../supabase.js';
-const $ = s => document.querySelector(s); let registrations = []; let players = []; let consents = []; let notifications = [];
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fail = msg => $('#admin-error').textContent = msg;
-async function init() { if (!supabase) { fail('Supabase no está configurado. Consulta README.md para conectar el proyecto.'); return; } const { data: { session } } = await supabase.auth.getSession(); if (!session) { location.href = 'login.html'; return; } const { data: admin, error: adminErr } = await supabase.from('admin_users').select('user_id').eq('user_id', session.user.id).maybeSingle(); if (adminErr || !admin) { await supabase.auth.signOut(); location.href = 'login.html'; return; } await load(); }
-async function load() { fail(''); const [r, p, c, n] = await Promise.all([supabase.from('registrations').select('*').order('created_at', { ascending: false }), supabase.from('players').select('*'), supabase.from('image_consents').select('*').order('created_at', { ascending: false }), supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(30)]); for (const x of [r, p, c, n]) if (x.error) { fail('Error cargando datos: ' + x.error.message); return; } registrations = r.data || []; players = p.data || []; consents = c.data || []; notifications = n.data || []; render(); }
-function render() {
-    const pCount = players.length; const diners = registrations.reduce((s, r) => s + Number(r.meal_players || 0) + Number(r.meal_guests || 0), 0); $('#stat-pairs').textContent = registrations.length; $('#stat-players').textContent = pCount; $('#stat-diners').textContent = diners; $('#stat-guests').textContent = registrations.reduce((s, r) => s + Number(r.meal_guests || 0), 0); $('#meal-player-total').textContent = registrations.reduce((s, r) => s + Number(r.meal_players || 0), 0); $('#meal-guest-total').textContent = registrations.reduce((s, r) => s + Number(r.meal_guests || 0), 0); $('#meal-total').textContent = diners;
-    const query = ($('#search-input').value || '').toLowerCase(), cat = $('#category-filter').value; const filtered = registrations.filter(r => { const ps = players.filter(p => p.registration_id === r.id); const hay = [r.registration_code, r.category, ...ps.flatMap(p => [p.full_name, p.email, p.phone])].join(' ').toLowerCase(); return (!query || hay.includes(query)) && (!cat || r.category === cat) });
-    $('#registration-rows').innerHTML = filtered.length ? filtered.map(r => { const names = players.filter(p => p.registration_id === r.id).map(p => p.full_name).join(' / '); return `<tr><td><strong>${esc(r.registration_code)}</strong><small>${esc(names)}</small></td><td>${esc(r.category)}</td><td>${r.meal_players}</td><td>${r.meal_guests}</td><td><span class="status-pill">${esc(r.confirmation_channel)}</span></td><td><button class="table-action" data-edit="${r.id}">Editar</button></td></tr>` }).join('') : '<tr><td colspan="6" class="empty-cell">No hay inscripciones que coincidan.</td></tr>';
-    const meal = registrations.filter(r => Number(r.meal_players) + Number(r.meal_guests) > 0); $('#meal-rows').innerHTML = meal.length ? meal.map(r => { const names = players.filter(p => p.registration_id === r.id).map(p => p.full_name).join(' / '); return `<tr><td>${esc(names)}</td><td>${r.meal_players}</td><td>${r.meal_guests}</td><td>${Number(r.meal_players) + Number(r.meal_guests)}</td></tr>` }).join('') : '<tr><td colspan="4" class="empty-cell">Todavía no hay reservas de comida.</td></tr>';
-    $('#consent-rows').innerHTML = consents.length ? consents.map(c => { const p = players.find(p => p.id === c.player_id); return `<tr><td>${esc(p?.full_name || 'Jugador')}</td><td>${p?.privacy_ack ? 'Sí' : 'No'}</td><td>${c.granted ? 'Autorizado' : 'No autorizado'}</td><td>${new Date(c.created_at).toLocaleString('es-ES')}</td></tr>` }).join('') : '<tr><td colspan="4" class="empty-cell">No hay consentimientos registrados.</td></tr>';
-    $('#notification-rows').innerHTML = notifications.length ? notifications.map(n => `<tr><td>${esc(n.channel)}</td><td>${esc(n.recipient)}</td><td><span class="status-pill ${n.status === 'error' ? 'pending' : ''}">${esc(n.status)}</span></td><td>${new Date(n.created_at).toLocaleString('es-ES')}</td><td><button class="table-action" data-retry="${n.id}">Reintentar</button></td></tr>`).join('') : '<tr><td colspan="5" class="empty-cell">No hay notificaciones registradas.</td></tr>';
-    document.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => openEdit(b.dataset.edit)));
-    document.querySelectorAll('[data-retry]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; b.textContent = 'Enviando…'; const { data, error } = await supabase.functions.invoke('send-notification', { body: { notification_id: b.dataset.retry } }); if (error || !data?.success) { fail('No se pudo reenviar: ' + (data?.error || error?.message || 'error desconocido')); } await load(); }));
+
+const $ = selector => document.querySelector(selector);
+
+let registrations = [];
+let players = [];
+let consents = [];
+let notifications = [];
+let events = [];
+let charges = [];
+let payments = [];
+let allocations = [];
+
+let activeEconomicRegistrationId = null;
+
+const esc = value =>
+    String(value ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[c]));
+
+const money = value =>
+    new Intl.NumberFormat('es-ES', {
+        style: 'currency',
+        currency: 'EUR'
+    }).format(Number(value || 0));
+
+const dateTime = value =>
+    value
+        ? new Date(value).toLocaleString('es-ES', {
+            dateStyle: 'short',
+            timeStyle: 'short'
+        })
+        : '—';
+
+const fail = message => {
+    if ($('#admin-error')) {
+        $('#admin-error').textContent = message || '';
+    }
+};
+
+const methodLabels = {
+    cash: 'Efectivo',
+    bank_transfer: 'Transferencia',
+    card_present: 'Tarjeta presencial',
+    other: 'Otro'
+};
+
+const payerLabels = {
+    player_1: 'Jugador 1',
+    player_2: 'Jugador 2',
+    pair: 'Pareja / conjunto',
+    other: 'Otro pagador'
+};
+
+function pairPlayers(registrationId) {
+    return players
+        .filter(player => player.registration_id === registrationId)
+        .sort((a, b) => Number(a.player_number) - Number(b.player_number));
 }
-function openEdit(id) { const r = registrations.find(x => x.id === id); if (!r) return; const f = $('#edit-form'); f.elements.id.value = id; f.elements.category.value = r.category; f.elements.meal_players.value = r.meal_players; f.elements.meal_guests.value = r.meal_guests; $('#edit-dialog').showModal(); }
-$('#edit-form')?.addEventListener('submit', async e => { e.preventDefault(); const f = e.currentTarget, guests = Number(f.elements.meal_guests.value); if (!Number.isInteger(guests) || guests < 0) { $('#edit-error').textContent = 'Introduce un número entero igual o superior a cero.'; return; } const r = registrations.find(x => x.id === f.elements.id.value); const updates = { category: f.elements.category.value, meal_players: Number(f.elements.meal_players.value), meal_guests: guests }; const { error } = await supabase.from('registrations').update(updates).eq('id', r.id); if (error) { $('#edit-error').textContent = error.message; return; } await supabase.from('audit_logs').insert({ actor_user_id: (await supabase.auth.getUser()).data.user.id, action: 'registration_updated', entity_type: 'registration', entity_id: r.id, details: updates }); $('#edit-dialog').close(); await load(); });
-$('#close-dialog')?.addEventListener('click', () => $('#edit-dialog').close()); $('#search-input')?.addEventListener('input', render); $('#category-filter')?.addEventListener('change', render); $('#logout-button')?.addEventListener('click', async () => { await supabase?.auth.signOut(); location.href = 'login.html'; });
-function downloadCsv(filename, rows) { const csv = '\ufeff' + rows.map(row => row.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(';')).join('\n'); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = filename; a.click(); URL.revokeObjectURL(a.href); }
-$('#export-csv')?.addEventListener('click', () => downloadCsv('inscripciones-spc.csv', [['ID', 'Pareja', 'Categoría', 'Jugadores comida', 'Acompañantes', 'Canal'], ...registrations.map(r => [r.registration_code, players.filter(p => p.registration_id === r.id).map(p => p.full_name).join(' / '), r.category, r.meal_players, r.meal_guests, r.confirmation_channel])]));
-$('#export-meals')?.addEventListener('click', () => downloadCsv('comidas-spc.csv', [['ID', 'Pareja', 'Jugadores', 'Acompañantes', 'Total comensales'], ...registrations.filter(r => r.meal_players + r.meal_guests > 0).map(r => [r.registration_code, players.filter(p => p.registration_id === r.id).map(p => p.full_name).join(' / '), r.meal_players, r.meal_guests, r.meal_players + r.meal_guests])]));
+
+function eventName(registration) {
+    return events.find(event => event.id === registration.event_id)?.name
+        || 'Evento sin nombre';
+}
+
+function ownCharges(registrationId) {
+    return charges.filter(charge => charge.registration_id === registrationId);
+}
+
+function paidPaymentIds() {
+    return new Set(
+        payments
+            .filter(payment => payment.status === 'received')
+            .map(payment => payment.id)
+    );
+}
+
+function chargePaidAmount(chargeId) {
+    const received = paidPaymentIds();
+
+    return allocations
+        .filter(allocation =>
+            allocation.charge_id === chargeId
+            && received.has(allocation.payment_id)
+        )
+        .reduce((sum, allocation) =>
+            sum + Number(allocation.amount || 0), 0);
+}
+
+function chargePaidQuantity(chargeId) {
+    const received = paidPaymentIds();
+
+    return allocations
+        .filter(allocation =>
+            allocation.charge_id === chargeId
+            && received.has(allocation.payment_id)
+        )
+        .reduce((sum, allocation) =>
+            sum + Number(allocation.quantity || 0), 0);
+}
+
+function financeFor(registrationId) {
+    const list = ownCharges(registrationId);
+
+    const expected = list.reduce(
+        (sum, charge) => sum + Number(charge.total_amount || 0),
+        0
+    );
+
+    const collected = list.reduce(
+        (sum, charge) => sum + chargePaidAmount(charge.id),
+        0
+    );
+
+    const sport = list
+        .filter(charge => charge.charge_type.startsWith('registration_'))
+        .reduce((sum, charge) =>
+            sum + Number(charge.total_amount || 0), 0);
+
+    const sportPaid = list
+        .filter(charge => charge.charge_type.startsWith('registration_'))
+        .reduce((sum, charge) =>
+            sum + chargePaidAmount(charge.id), 0);
+
+    return {
+        expected,
+        collected,
+        pending: Math.max(0, expected - collected),
+        sport,
+        meals: expected - sport,
+        sportPending: Math.max(0, sport - sportPaid),
+        mealsPending: Math.max(
+            0,
+            (expected - sport) - (collected - sportPaid)
+        )
+    };
+}
+
+function selectedEvent() {
+    return $('#event-filter')?.value || '';
+}
+
+function visibleRegs() {
+    return registrations.filter(registration =>
+        !selectedEvent() || registration.event_id === selectedEvent()
+    );
+}
+
+async function init() {
+    if (!supabase) {
+        fail('Supabase no está configurado.');
+        return;
+    }
+
+    const {
+        data: { session },
+        error: sessionError
+    } = await supabase.auth.getSession();
+
+    if (sessionError || !session) {
+        location.href = 'login.html';
+        return;
+    }
+
+    const {
+        data: admin,
+        error: adminError
+    } = await supabase
+        .from('admin_users')
+        .select('user_id')
+        .eq('user_id', session.user.id)
+        .maybeSingle();
+
+    if (adminError || !admin) {
+        await supabase.auth.signOut();
+        location.href = 'login.html';
+        return;
+    }
+
+    await load();
+}
+
+async function load() {
+    fail('Cargando datos del CRM…');
+
+    const results = await Promise.all([
+        supabase
+            .from('registrations')
+            .select('*')
+            .order('created_at', { ascending: false }),
+
+        supabase
+            .from('players')
+            .select('*'),
+
+        supabase
+            .from('image_consents')
+            .select('*')
+            .order('created_at', { ascending: false }),
+
+        supabase
+            .from('notifications')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(50),
+
+        supabase
+            .from('events')
+            .select('id,name,event_date,status')
+            .order('event_date', { ascending: false }),
+
+        supabase
+            .from('registration_charges')
+            .select('*'),
+
+        supabase
+            .from('payments')
+            .select('*')
+            .order('received_at', { ascending: false }),
+
+        supabase
+            .from('payment_allocations')
+            .select('*')
+    ]);
+
+    const labels = [
+        'inscripciones',
+        'jugadores',
+        'consentimientos',
+        'notificaciones',
+        'eventos',
+        'conceptos económicos',
+        'cobros',
+        'asignaciones de cobros'
+    ];
+
+    const failed = results.findIndex(result => result.error);
+
+    if (failed >= 0) {
+        fail(`Error cargando ${labels[failed]}: ${results[failed].error.message}`);
+        return;
+    }
+
+    [
+        registrations,
+        players,
+        consents,
+        notifications,
+        events,
+        charges,
+        payments,
+        allocations
+    ] = results.map(result => result.data || []);
+
+    populateEvents();
+    render();
+    fail('');
+}
+
+function populateEvents() {
+    const select = $('#event-filter');
+
+    if (!select) return;
+
+    const previous = select.value;
+
+    select.innerHTML =
+        '<option value="">Todos los eventos</option>'
+        + events.map(event => `
+            <option value="${esc(event.id)}">
+                ${esc(event.name)} · ${esc(event.event_date || '')}
+            </option>
+        `).join('');
+
+    if (events.some(event => event.id === previous)) {
+        select.value = previous;
+    }
+}
+
+function render() {
+    renderStats();
+    renderRegistrations();
+    renderMeals();
+    renderConsents();
+    renderNotifications();
+    renderFinance();
+}
+
+function renderStats() {
+    const rows = visibleRegs();
+    const ids = new Set(rows.map(registration => registration.id));
+
+    const visiblePlayers = players.filter(player =>
+        ids.has(player.registration_id)
+    );
+
+    const diners = rows.reduce(
+        (sum, registration) =>
+            sum
+            + Number(registration.meal_players || 0)
+            + Number(registration.meal_guests || 0),
+        0
+    );
+
+    $('#stat-pairs').textContent = rows.length;
+    $('#stat-players').textContent = visiblePlayers.length;
+    $('#stat-diners').textContent = diners;
+
+    $('#stat-guests').textContent = rows.reduce(
+        (sum, registration) =>
+            sum + Number(registration.meal_guests || 0),
+        0
+    );
+
+    $('#meal-player-total').textContent = rows.reduce(
+        (sum, registration) =>
+            sum + Number(registration.meal_players || 0),
+        0
+    );
+
+    $('#meal-guest-total').textContent = rows.reduce(
+        (sum, registration) =>
+            sum + Number(registration.meal_guests || 0),
+        0
+    );
+
+    $('#meal-total').textContent = diners;
+}
+
+function renderRegistrations() {
+    const query = ($('#search-input')?.value || '').trim().toLowerCase();
+    const category = $('#category-filter')?.value || '';
+
+    const filtered = visibleRegs().filter(registration => {
+        const pair = pairPlayers(registration.id);
+
+        const haystack = [
+            registration.registration_code,
+            registration.category,
+            ...pair.flatMap(player => [
+                player.full_name,
+                player.email,
+                player.phone
+            ])
+        ].join(' ').toLowerCase();
+
+        return (!query || haystack.includes(query))
+            && (!category || registration.category === category);
+    });
+
+    $('#registration-rows').innerHTML = filtered.length
+        ? filtered.map(registration => {
+            const names = pairPlayers(registration.id)
+                .map(player => player.full_name)
+                .join(' / ');
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${esc(registration.registration_code)}</strong>
+                        <small>${esc(names)}</small>
+                    </td>
+                    <td>${esc(registration.category)}</td>
+                    <td>${esc(registration.meal_players ?? '—')}</td>
+                    <td>${Number(registration.meal_guests || 0)}</td>
+                    <td>
+                        <span class="status-pill">
+                            ${esc(registration.status || registration.confirmation_channel || '—')}
+                        </span>
+                    </td>
+                    <td>
+                        <button class="table-action"
+                            data-edit="${esc(registration.id)}"
+                            type="button">
+                            Editar
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="6" class="empty-cell">
+                    No hay inscripciones que coincidan.
+                </td>
+            </tr>
+        `;
+
+    document.querySelectorAll('[data-edit]').forEach(button => {
+        button.addEventListener('click', () =>
+            openEdit(button.dataset.edit)
+        );
+    });
+}
+
+function renderMeals() {
+    const rows = visibleRegs().filter(registration =>
+        Number(registration.meal_players || 0)
+        + Number(registration.meal_guests || 0) > 0
+    );
+
+    $('#meal-rows').innerHTML = rows.length
+        ? rows.map(registration => `
+            <tr>
+                <td>
+                    ${esc(pairPlayers(registration.id)
+            .map(player => player.full_name)
+            .join(' / '))}
+                </td>
+                <td>${Number(registration.meal_players || 0)}</td>
+                <td>${Number(registration.meal_guests || 0)}</td>
+                <td>
+                    ${Number(registration.meal_players || 0)
+            + Number(registration.meal_guests || 0)}
+                </td>
+            </tr>
+        `).join('')
+        : `
+            <tr>
+                <td colspan="4" class="empty-cell">
+                    Todavía no hay reservas de comida.
+                </td>
+            </tr>
+        `;
+}
+
+function renderConsents() {
+    const visibleIds = new Set(
+        players
+            .filter(player =>
+                visibleRegs().some(registration =>
+                    registration.id === player.registration_id
+                )
+            )
+            .map(player => player.id)
+    );
+
+    const rows = consents.filter(consent =>
+        visibleIds.has(consent.player_id)
+    );
+
+    $('#consent-rows').innerHTML = rows.length
+        ? rows.map(consent => {
+            const player = players.find(item =>
+                item.id === consent.player_id
+            );
+
+            return `
+                <tr>
+                    <td>${esc(player?.full_name || 'Jugador')}</td>
+                    <td>${player?.privacy_ack ? 'Sí' : 'No'}</td>
+                    <td>${consent.granted ? 'Autorizado' : 'No autorizado'}</td>
+                    <td>${dateTime(consent.created_at)}</td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="4" class="empty-cell">
+                    No hay consentimientos registrados.
+                </td>
+            </tr>
+        `;
+}
+
+function renderNotifications() {
+    const ids = new Set(visibleRegs().map(registration => registration.id));
+
+    const rows = notifications.filter(notification =>
+        !notification.registration_id
+        || ids.has(notification.registration_id)
+    );
+
+    $('#notification-rows').innerHTML = rows.length
+        ? rows.map(notification => `
+            <tr>
+                <td>${esc(notification.channel)}</td>
+                <td>${esc(notification.recipient)}</td>
+                <td>
+                    <span class="status-pill ${notification.status === 'error' ? 'pending' : ''}">
+                        ${esc(notification.status)}
+                    </span>
+                </td>
+                <td>${dateTime(notification.created_at)}</td>
+                <td>
+                    <button class="table-action"
+                        data-retry="${esc(notification.id)}"
+                        type="button">
+                        Reintentar
+                    </button>
+                </td>
+            </tr>
+        `).join('')
+        : `
+            <tr>
+                <td colspan="5" class="empty-cell">
+                    No hay notificaciones registradas.
+                </td>
+            </tr>
+        `;
+
+    document.querySelectorAll('[data-retry]').forEach(button => {
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            button.textContent = 'Enviando…';
+
+            const { data, error } = await supabase.functions.invoke(
+                'send-notification',
+                {
+                    body: {
+                        notification_id: button.dataset.retry
+                    }
+                }
+            );
+
+            if (error || !data?.success) {
+                fail(
+                    'No se pudo reenviar: '
+                    + (data?.error || error?.message || 'error desconocido')
+                );
+            }
+
+            await load();
+        });
+    });
+}
+
+function renderFinance() {
+    const rows = visibleRegs();
+    const ids = new Set(rows.map(registration => registration.id));
+
+    const list = charges.filter(charge =>
+        ids.has(charge.registration_id)
+    );
+
+    const expected = list.reduce(
+        (sum, charge) => sum + Number(charge.total_amount || 0),
+        0
+    );
+
+    const collected = list.reduce(
+        (sum, charge) => sum + chargePaidAmount(charge.id),
+        0
+    );
+
+    const sport = list
+        .filter(charge => charge.charge_type.startsWith('registration_'))
+        .reduce((sum, charge) =>
+            sum + Number(charge.total_amount || 0), 0);
+
+    const sportPaid = list
+        .filter(charge => charge.charge_type.startsWith('registration_'))
+        .reduce((sum, charge) =>
+            sum + chargePaidAmount(charge.id), 0);
+
+    const meals = expected - sport;
+
+    $('#finance-expected').textContent = money(expected);
+    $('#finance-collected').textContent = money(collected);
+    $('#finance-pending').textContent = money(
+        Math.max(0, expected - collected)
+    );
+
+    $('#finance-coverage').textContent = expected
+        ? `${Math.round(collected / expected * 100)} %`
+        : '0 %';
+
+    $('#finance-sport').textContent = money(sport);
+    $('#finance-meals').textContent = money(meals);
+
+    $('#finance-sport-pending').textContent = money(
+        Math.max(0, sport - sportPaid)
+    );
+
+    $('#finance-meals-pending').textContent = money(
+        Math.max(0, meals - (collected - sportPaid))
+    );
+
+    const query = ($('#payment-search')?.value || '')
+        .trim()
+        .toLowerCase();
+
+    const filtered = rows.filter(registration =>
+        [
+            registration.registration_code,
+            ...pairPlayers(registration.id).map(player => player.full_name)
+        ].join(' ').toLowerCase().includes(query)
+    );
+
+    $('#payment-registration-rows').innerHTML = filtered.length
+        ? filtered.map(registration => {
+            const finance = financeFor(registration.id);
+            const names = pairPlayers(registration.id)
+                .map(player => player.full_name)
+                .join(' / ');
+
+            const status = finance.pending <= 0 && finance.expected > 0
+                ? '<span class="status-pill">Pagado</span>'
+                : finance.collected > 0
+                    ? '<span class="status-pill pending">Parcial</span>'
+                    : '<span class="status-pill pending">Pendiente</span>';
+
+            return `
+                <tr>
+                    <td>
+                        <strong>${esc(registration.registration_code)}</strong>
+                        <small>${esc(names)}</small>
+                    </td>
+                    <td>${esc(eventName(registration))}</td>
+                    <td>${money(finance.expected)}</td>
+                    <td>${money(finance.collected)}</td>
+                    <td><strong>${money(finance.pending)}</strong></td>
+                    <td>${status}</td>
+                    <td>
+                        <button class="table-action primary-table-action"
+                            data-economic="${esc(registration.id)}"
+                            type="button">
+                            Ver ficha
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="7" class="empty-cell">
+                    No hay inscripciones para este filtro.
+                </td>
+            </tr>
+        `;
+
+    document.querySelectorAll('[data-economic]').forEach(button => {
+        button.addEventListener('click', () =>
+            openEconomic(button.dataset.economic)
+        );
+    });
+
+    const recent = payments
+        .filter(payment => ids.has(payment.registration_id))
+        .slice(0, 20);
+
+    $('#payment-history-rows').innerHTML = recent.length
+        ? recent.map(payment => {
+            const registration = registrations.find(item =>
+                item.id === payment.registration_id
+            );
+
+            const payer = (
+                payment.payer_type === 'player_1'
+                || payment.payer_type === 'player_2'
+            )
+                ? pairPlayers(payment.registration_id)
+                    .find(player => player.id === payment.payer_player_id)
+                    ?.full_name || payerLabels[payment.payer_type]
+                : payment.payer_label || payerLabels[payment.payer_type];
+
+            return `
+                <tr>
+                    <td>${dateTime(payment.received_at)}</td>
+                    <td>
+                        <strong>${esc(registration?.registration_code || '—')}</strong>
+                    </td>
+                    <td>${esc(payer)}</td>
+                    <td>${esc(methodLabels[payment.payment_method] || payment.payment_method)}</td>
+                    <td><strong>${money(payment.amount)}</strong></td>
+                    <td>
+                        <span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">
+                            ${payment.status === 'voided' ? 'Anulado' : 'Recibido'}
+                        </span>
+                    </td>
+                </tr>
+            `;
+        }).join('')
+        : `
+            <tr>
+                <td colspan="6" class="empty-cell">
+                    Todavía no hay cobros registrados.
+                </td>
+            </tr>
+        `;
+}
+
+function openEdit(id) {
+    const registration = registrations.find(item => item.id === id);
+
+    if (!registration) return;
+
+    $('#edit-form').elements.id.value = id;
+    $('#edit-form').elements.category.value = registration.category;
+    $('#edit-error').textContent = '';
+
+    $('#edit-dialog').showModal();
+}
+
+$('#edit-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+
+    const form = event.currentTarget;
+    const registration = registrations.find(item =>
+        item.id === form.elements.id.value
+    );
+
+    if (!registration) return;
+
+    const updates = {
+        category: form.elements.category.value
+    };
+
+    const { error } = await supabase
+        .from('registrations')
+        .update(updates)
+        .eq('id', registration.id);
+
+    if (error) {
+        $('#edit-error').textContent = error.message;
+        return;
+    }
+
+    const {
+        data: { user }
+    } = await supabase.auth.getUser();
+
+    const { error: auditError } = await supabase
+        .from('audit_logs')
+        .insert({
+            actor_user_id: user.id,
+            action: 'registration_category_updated',
+            entity_type: 'registration',
+            entity_id: registration.id,
+            details: updates
+        });
+
+    if (auditError) {
+        $('#edit-error').textContent =
+            'La categoría se guardó, pero falló la auditoría: '
+            + auditError.message;
+
+        await load();
+        return;
+    }
+
+    $('#edit-dialog').close();
+    await load();
+});
+
+$('#close-dialog')?.addEventListener('click', () =>
+    $('#edit-dialog').close()
+);
+
+function renderChargeDetail(registrationId) {
+    const list = ownCharges(registrationId);
+
+    $('#economic-charge-list').innerHTML = list.length
+        ? list.map(charge => {
+            const paid = chargePaidAmount(charge.id);
+            const paidQty = chargePaidQuantity(charge.id);
+            const remain = Math.max(
+                0,
+                Number(charge.total_amount) - paid
+            );
+
+            const state = remain <= 0
+                ? '<span class="status-pill">Pagado</span>'
+                : paid > 0
+                    ? '<span class="status-pill pending">Parcial</span>'
+                    : '<span class="status-pill pending">Pendiente</span>';
+
+            return `
+                <div class="charge-row">
+                    <div class="charge-main">
+                        <strong>${esc(charge.description)}</strong>
+                        <small>
+                            ${Number(charge.quantity)} × ${money(charge.unit_price)}
+                            · ${paidQty}/${Number(charge.quantity)} unidades abonadas
+                        </small>
+                    </div>
+                    <div class="charge-amounts">
+                        <strong>${money(charge.total_amount)}</strong>
+                        <small>Pendiente: ${money(remain)}</small>
+                        ${state}
+                    </div>
+                </div>
+            `;
+        }).join('')
+        : `
+            <p class="empty-cell">
+                No hay conceptos económicos generados para esta inscripción.
+            </p>
+        `;
+
+    $('#payment-allocation-fields').innerHTML = list.map(charge => {
+        const paidQty = chargePaidQuantity(charge.id);
+        const remaining = Math.max(
+            0,
+            Number(charge.quantity) - paidQty
+        );
+
+        const remainAmount = Math.max(
+            0,
+            Number(charge.total_amount) - chargePaidAmount(charge.id)
+        );
+
+        if (!remaining || !remainAmount) {
+            return `
+                <div class="allocation-row allocation-complete">
+                    <span><strong>${esc(charge.description)}</strong></span>
+                    <strong>Completado</strong>
+                </div>
+            `;
+        }
+
+        return `
+            <label class="allocation-row">
+                <span>
+                    <strong>${esc(charge.description)}</strong>
+                    <small>
+                        ${remaining} unidad(es) · ${money(charge.unit_price)} por unidad
+                    </small>
+                </span>
+                <span class="allocation-control">
+                    <input
+                        type="number"
+                        min="0"
+                        max="${remaining}"
+                        step="1"
+                        value="0"
+                        data-charge-id="${esc(charge.id)}"
+                        data-unit-price="${Number(charge.unit_price)}">
+                    <small>/ ${remaining}</small>
+                </span>
+            </label>
+        `;
+    }).join('');
+
+    document.querySelectorAll('[data-charge-id]').forEach(input => {
+        input.addEventListener('input', () => {
+            const max = Number(input.max);
+            const value = Number(input.value);
+
+            if (value < 0) input.value = '0';
+            if (value > max) input.value = String(max);
+
+            updatePaymentTotal();
+        });
+    });
+
+    renderDetailHistory(registrationId);
+    updatePaymentTotal();
+}
+
+function renderDetailHistory(registrationId) {
+    const list = payments.filter(payment =>
+        payment.registration_id === registrationId
+    );
+
+    $('#economic-payment-history').innerHTML = list.length
+        ? list.map(payment => {
+            const payer = (
+                payment.payer_type === 'player_1'
+                || payment.payer_type === 'player_2'
+            )
+                ? pairPlayers(registrationId)
+                    .find(player => player.id === payment.payer_player_id)
+                    ?.full_name || payerLabels[payment.payer_type]
+                : payment.payer_label || payerLabels[payment.payer_type];
+
+            const assigned = allocations
+                .filter(allocation => allocation.payment_id === payment.id)
+                .map(allocation => {
+                    const charge = charges.find(item =>
+                        item.id === allocation.charge_id
+                    );
+
+                    return `${charge?.description || 'Concepto'} (${allocation.quantity})`;
+                })
+                .join(' · ');
+
+            return `
+                <div class="history-row">
+                    <div>
+                        <strong>${money(payment.amount)} · ${esc(payer)}</strong>
+                        <small>
+                            ${dateTime(payment.received_at)}
+                            · ${esc(methodLabels[payment.payment_method] || payment.payment_method)}
+                        </small>
+                        <small>${esc(assigned || 'Sin asignaciones')}</small>
+                        ${payment.notes
+                    ? `<small>Nota: ${esc(payment.notes)}</small>`
+                    : ''}
+                    </div>
+                    <span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">
+                        ${payment.status === 'voided' ? 'Anulado' : 'Recibido'}
+                    </span>
+                </div>
+            `;
+        }).join('')
+        : `
+            <p class="empty-cell">No hay cobros registrados.</p>
+        `;
+}
+
+function updatePaymentTotal() {
+    const total = [...document.querySelectorAll('[data-charge-id]')]
+        .reduce((sum, input) =>
+            sum
+            + Number(input.value || 0)
+            * Number(input.dataset.unitPrice || 0),
+            0
+        );
+
+    $('#payment-calculated-total').textContent = money(total);
+    $('#submit-payment').disabled = total <= 0;
+}
+
+function openEconomic(id) {
+    const registration = registrations.find(item => item.id === id);
+
+    if (!registration) return;
+
+    activeEconomicRegistrationId = id;
+
+    const finance = financeFor(id);
+    const pair = pairPlayers(id);
+
+    $('#economic-title').textContent = registration.registration_code;
+
+    $('#economic-subtitle').textContent =
+        `${pair.map(player => player.full_name).join(' / ')} · ${eventName(registration)}`;
+
+    $('#detail-expected').textContent = money(finance.expected);
+    $('#detail-collected').textContent = money(finance.collected);
+    $('#detail-pending').textContent = money(finance.pending);
+
+    $('#payment-form-error').textContent = '';
+    $('#payment-form-success').textContent = '';
+
+    $('#payment-payer-type').value = 'player_1';
+    $('#payment-method').value = 'cash';
+    $('#payment-payer-label').value = '';
+    $('#payment-notes').value = '';
+
+    togglePayerLabel();
+    renderChargeDetail(id);
+
+    $('#economic-dialog').showModal();
+}
+
+function togglePayerLabel() {
+    const isOther = $('#payment-payer-type').value === 'other';
+
+    $('#payer-label-wrap').hidden = !isOther;
+
+    if (!isOther) {
+        $('#payment-payer-label').value = '';
+    }
+}
+
+$('#payment-payer-type')?.addEventListener('change', togglePayerLabel);
+
+$('#economic-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+
+    const id = activeEconomicRegistrationId;
+
+    if (!id) return;
+
+    const errorNode = $('#payment-form-error');
+    const successNode = $('#payment-form-success');
+    const button = $('#submit-payment');
+
+    errorNode.textContent = '';
+    successNode.textContent = '';
+
+    const selected = [...document.querySelectorAll('[data-charge-id]')]
+        .map(input => ({
+            charge_id: input.dataset.chargeId,
+            quantity: Number(input.value || 0)
+        }))
+        .filter(item => item.quantity > 0);
+
+    if (!selected.length) {
+        errorNode.textContent =
+            'Selecciona al menos una unidad pendiente.';
+        return;
+    }
+
+    const payerType = $('#payment-payer-type').value;
+    const pair = pairPlayers(id);
+
+    const payerPlayer = payerType === 'player_1'
+        ? pair.find(player => Number(player.player_number) === 1)
+        : payerType === 'player_2'
+            ? pair.find(player => Number(player.player_number) === 2)
+            : null;
+
+    if (
+        (payerType === 'player_1' || payerType === 'player_2')
+        && !payerPlayer
+    ) {
+        errorNode.textContent =
+            'No se encuentra el jugador seleccionado.';
+        return;
+    }
+
+    button.disabled = true;
+    button.textContent = 'REGISTRANDO…';
+
+    try {
+        const { error } = await supabase.rpc('record_payment', {
+            p_registration_id: id,
+            p_payment_method: $('#payment-method').value,
+            p_payer_type: payerType,
+            p_allocations: selected,
+            p_payer_player_id: payerPlayer?.id || null,
+            p_payer_label: payerType === 'other'
+                ? ($('#payment-payer-label').value.trim() || 'Acompañantes')
+                : null,
+            p_notes: $('#payment-notes').value.trim() || null
+        });
+
+        if (error) throw error;
+
+        successNode.textContent = 'Cobro registrado correctamente.';
+
+        await load();
+
+        const current = registrations.find(registration =>
+            registration.id === id
+        );
+
+        if (current) {
+            const finance = financeFor(id);
+
+            $('#detail-expected').textContent = money(finance.expected);
+            $('#detail-collected').textContent = money(finance.collected);
+            $('#detail-pending').textContent = money(finance.pending);
+
+            renderChargeDetail(id);
+        } else {
+            $('#economic-dialog').close();
+            activeEconomicRegistrationId = null;
+        }
+    } catch (error) {
+        errorNode.textContent =
+            error?.message || 'No se pudo registrar el cobro.';
+    } finally {
+        button.textContent = 'REGISTRAR COBRO';
+        updatePaymentTotal();
+    }
+});
+
+$('#close-economic-dialog')?.addEventListener('click', () => {
+    activeEconomicRegistrationId = null;
+    $('#economic-dialog').close();
+});
+
+$('#event-filter')?.addEventListener('change', render);
+$('#search-input')?.addEventListener('input', renderRegistrations);
+$('#category-filter')?.addEventListener('change', renderRegistrations);
+$('#payment-search')?.addEventListener('input', renderFinance);
+$('#refresh-admin')?.addEventListener('click', load);
+
+$('#logout-button')?.addEventListener('click', async () => {
+    await supabase?.auth.signOut();
+    location.href = 'login.html';
+});
+
+function csvSafe(value) {
+    const text = String(value ?? '');
+
+    return /^[\s]*[=+\-@]/.test(text)
+        ? `'${text}`
+        : text;
+}
+
+function downloadCsv(filename, rows) {
+    const csv = '\ufeff' + rows
+        .map(row =>
+            row.map(value =>
+                `"${csvSafe(value).replace(/"/g, '""')}"`
+            ).join(';')
+        )
+        .join('\r\n');
+
+    const url = URL.createObjectURL(
+        new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    );
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.click();
+
+    URL.revokeObjectURL(url);
+}
+
+$('#export-csv')?.addEventListener('click', () =>
+    downloadCsv('inscripciones-spc.csv', [
+        [
+            'ID',
+            'Evento',
+            'Pareja',
+            'Categoría',
+            'Jugadores comida',
+            'Acompañantes',
+            'Estado'
+        ],
+        ...visibleRegs().map(registration => [
+            registration.registration_code,
+            eventName(registration),
+            pairPlayers(registration.id)
+                .map(player => player.full_name)
+                .join(' / '),
+            registration.category,
+            registration.meal_players,
+            registration.meal_guests,
+            registration.status
+        ])
+    ])
+);
+
+$('#export-meals')?.addEventListener('click', () =>
+    downloadCsv('comidas-spc.csv', [
+        [
+            'ID',
+            'Pareja',
+            'Jugadores',
+            'Acompañantes',
+            'Total comensales'
+        ],
+        ...visibleRegs()
+            .filter(registration =>
+                Number(registration.meal_players || 0)
+                + Number(registration.meal_guests || 0) > 0
+            )
+            .map(registration => [
+                registration.registration_code,
+                pairPlayers(registration.id)
+                    .map(player => player.full_name)
+                    .join(' / '),
+                registration.meal_players,
+                registration.meal_guests,
+                Number(registration.meal_players || 0)
+                + Number(registration.meal_guests || 0)
+            ])
+    ])
+);
+
 init();
