@@ -1,4 +1,3 @@
-
 BEGIN;
 
 -- =====================================================
@@ -17,29 +16,49 @@ ALTER TABLE public.event_pricing
     );
 
 -- Configuración de la tercera prueba.
-UPDATE public.event_pricing ep
-SET
-    late_registration_fee_per_player = 30.00,
-    late_registration_starts_at =
-        TIMESTAMPTZ '2027-01-19 00:00:00 Europe/Madrid',
-    updated_at = now()
-FROM public.events e
-WHERE e.id = ep.event_id
-  AND e.slug = 'tercera-prueba-2027';
+-- La migración debe fallar si no existe exactamente una configuración
+-- de precios y un evento con el slug esperado.
+DO $migration$
+DECLARE
+    v_updated_count INTEGER;
+BEGIN
+    UPDATE public.event_pricing ep
+    SET
+        late_registration_fee_per_player = 30.00,
+        late_registration_starts_at =
+            TIMESTAMPTZ '2027-01-19 00:00:00 Europe/Madrid',
+        updated_at = now()
+    FROM public.events e
+    WHERE e.id = ep.event_id
+      AND e.slug = 'tercera-prueba-2027';
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+
+    IF v_updated_count <> 1 THEN
+        RAISE EXCEPTION
+            'Se esperaba actualizar exactamente una configuración de precios para tercera-prueba-2027; filas actualizadas: %.',
+            v_updated_count;
+    END IF;
+
+    UPDATE public.events
+    SET
+        registration_close_at =
+            TIMESTAMPTZ '2027-01-21 23:59:59.999999 Europe/Madrid',
+        updated_at = now()
+    WHERE slug = 'tercera-prueba-2027';
+
+    GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+
+    IF v_updated_count <> 1 THEN
+        RAISE EXCEPTION
+            'Se esperaba actualizar exactamente un evento con slug tercera-prueba-2027; filas actualizadas: %.',
+            v_updated_count;
+    END IF;
+END;
+$migration$;
 
 -- =====================================================
--- 2. FECHA DE CIERRE DE INSCRIPCIONES
--- =====================================================
-
-UPDATE public.events
-SET
-    registration_close_at =
-        TIMESTAMPTZ '2027-01-21 23:59:59.999999 Europe/Madrid',
-    updated_at = now()
-WHERE slug = 'tercera-prueba-2027';
-
--- =====================================================
--- 3. GENERACIÓN DE CONCEPTOS CON TARIFA SEGÚN FECHA
+-- 2. GENERACIÓN DE CONCEPTOS CON TARIFA SEGÚN FECHA
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.generate_registration_charges(

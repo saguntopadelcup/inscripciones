@@ -152,10 +152,6 @@ function updateGuardianVisibility(number) {
     guardian.hidden = !isMinor;
 
     guardian.querySelectorAll('input').forEach((input) => {
-        const optionalImage = input.name.endsWith(
-            '_guardian_image_consent',
-        );
-
         const conditionalDataConsent = input.name.endsWith(
             '_guardian_data_consent',
         );
@@ -165,7 +161,6 @@ function updateGuardianVisibility(number) {
 
         input.required =
             isMinor &&
-            !optionalImage &&
             (!conditionalDataConsent || isUnder14);
     });
 
@@ -282,11 +277,15 @@ function validateBeforeSubmit(players) {
                 );
             }
 
-            if (player.image_consent && !guardian.image_consent) {
+            if (!guardian.image_consent) {
                 throw new Error(
-                    `La autorización de imagen del menor ${number} debe realizarla su representante legal.`,
+                    `Falta la autorización de imagen del representante legal del jugador ${number}.`,
                 );
             }
+        } else if (!player.image_consent) {
+            throw new Error(
+                `El jugador ${number} debe aceptar el consentimiento de imagen.`,
+            );
         }
     }
 
@@ -367,6 +366,10 @@ form.addEventListener('submit', async (event) => {
             mealPlayers,
             mealGuests,
         } = validateBeforeSubmit(players);
+
+        // Actualizar el importe visible antes de enviar.
+        // El precio definitivo siempre lo determina el servidor.
+        updateDisplayedPricing();
 
         const { data, error } = await supabase.functions.invoke(
             'create-registration',

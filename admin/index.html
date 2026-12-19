@@ -50,6 +50,7 @@
             </header>
 
             <div id="admin-error" class="form-error"></div>
+            <div id="admin-notice" class="form-success" role="status" aria-live="polite"></div>
 
             <section class="stats-grid">
                 <article class="stat-card">
@@ -86,12 +87,17 @@
                 </div>
                 <div class="toolbar">
                     <input id="search-input" placeholder="Buscar por pareja, teléfono o código…">
-                    <select id="category-filter">
+                    <select id="category-filter" aria-label="Filtrar por categoría">
                         <option value="">Todas las categorías</option>
                         <option>1ª</option>
                         <option>2ª</option>
                         <option>3ª</option>
                         <option>4ª</option>
+                    </select>
+                    <select id="registration-status-filter" aria-label="Filtrar por estado de inscripción">
+                        <option value="active" selected>Inscripciones activas</option>
+                        <option value="cancelled">Inscripciones anuladas</option>
+                        <option value="all">Todos los estados</option>
                     </select>
                 </div>
                 <div class="table-wrap">
@@ -150,6 +156,8 @@
                     <div><span>Comidas</span><strong id="finance-meals">—</strong></div>
                     <div><span>Pendiente inscripciones</span><strong id="finance-sport-pending">—</strong></div>
                     <div><span>Pendiente comidas</span><strong id="finance-meals-pending">—</strong></div>
+                    <div><span>Cobrado en inscripciones anuladas (histórico)</span><strong
+                            id="finance-cancelled-collected">0,00 €</strong></div>
                 </div>
 
                 <div class="payment-filters">

@@ -157,12 +157,9 @@ function validatePlayer(player: PlayerInput) {
       );
     }
 
-    if (
-      player.image_consent === true &&
-      guardian.image_consent !== true
-    ) {
+    if (guardian.image_consent !== true) {
       throw new Error(
-        'La autorización de imagen del menor debe ser otorgada por su representante legal.',
+        'Es necesaria la autorización de imagen del representante legal del menor.',
       );
     }
 
@@ -180,17 +177,23 @@ function validatePlayer(player: PlayerInput) {
     };
   }
 
+  if (player.image_consent !== true) {
+    throw new Error(
+      'Ambos jugadores deben aceptar el consentimiento de imagen.',
+    );
+  }
+
   return {
     isMinor: false,
     guardian: null,
-    imageConsent: player.image_consent === true,
+    imageConsent: true,
   };
 }
 
 /**
  * Elimina únicamente una inscripción incompleta.
  *
- * Esta función solo se utiliza cuando todavÃa no se han
+ * Esta función solo se utiliza cuando todavía no se han
  * completado los dos jugadores y sus notificaciones.
  *
  * Los errores de limpieza se registran individualmente
@@ -313,20 +316,21 @@ Deno.serve(async (req) => {
   // sus consentimientos y sus notificaciones.
   //
   // A partir de ese momento nunca eliminaremos la inscripción
-  // por un fallo en el envÃo de los correos.
+  // por un fallo en el envío de los correos.
   let registrationReadyForVerification = false;
 
   try {
-    const body = await req.json();
+    const body = asRecord(await req.json());
 
     if (
       body.event_slug !== EVENT_SLUG ||
+      typeof body.category !== 'string' ||
       !ALLOWED_CATEGORIES.includes(body.category)
     ) {
       return json({
         success: false,
         message:
-          'Los datos de la prueba o la categorÃa no son válidos.',
+          'Los datos de la prueba o la categoría no son válidos.',
       }, 400);
     }
 
@@ -419,11 +423,14 @@ Deno.serve(async (req) => {
 
     const mealPlayers =
       Number(mealPlayer1) + Number(mealPlayer2);
-    const submittedMealPlayers = Number(body.meal_players);
-    const mealGuests = Number(body.meal_guests);
+    const submittedMealPlayers = body.meal_players;
+    const mealGuests = body.meal_guests;
 
     if (
+      typeof submittedMealPlayers !== 'number' ||
+      !Number.isInteger(submittedMealPlayers) ||
       submittedMealPlayers !== mealPlayers ||
+      typeof mealGuests !== 'number' ||
       !Number.isInteger(mealGuests) ||
       mealGuests < 0 ||
       mealGuests > 999
@@ -637,7 +644,7 @@ Deno.serve(async (req) => {
     // - Las notificaciones.
     // - Los cinco conceptos económicos.
     //
-    // Los fallos de envÃo de correo NO deben eliminarla.
+    // Los fallos de envío de correo NO deben eliminarla.
     registrationReadyForVerification = true;
 
     // -----------------------------------------------------
@@ -700,7 +707,7 @@ Deno.serve(async (req) => {
         });
 
         console.error(
-          `Error de envÃo al jugador ${player.player_number}:`,
+          `Error de envío al jugador ${player.player_number}:`,
           sendError,
         );
       }
@@ -735,7 +742,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     console.error('create-registration:', error);
 
-    // Solo eliminar si la inscripción todavÃa no ha llegado
+    // Solo eliminar si la inscripción todavía no ha llegado
     // a tener los dos jugadores y sus notificaciones guardados.
     //
     // Nunca borrar una inscripción por un fallo de Resend.

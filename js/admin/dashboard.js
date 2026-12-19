@@ -168,10 +168,83 @@ function selectedEvent() {
     return $('#event-filter')?.value || '';
 }
 
-function visibleRegs() {
+function eventRegs() {
     return registrations.filter(registration =>
         !selectedEvent() || registration.event_id === selectedEvent()
     );
+}
+
+// Inscripciones activas para estadísticas, comidas, consentimientos y cobros.
+function visibleRegs() {
+    return eventRegs().filter(registration => registration.status !== 'cancelled');
+}
+
+// El listado permite consultar anuladas sin mezclarlas con la operativa habitual.
+function registrationListRegs() {
+    const filter = $('#registration-status-filter')?.value || 'active';
+    const rows = eventRegs();
+
+    if (filter === 'cancelled') {
+        return rows.filter(registration => registration.status === 'cancelled');
+    }
+
+    if (filter === 'all') return rows;
+
+    return rows.filter(registration => registration.status !== 'cancelled');
+}
+
+function registrationStatusLabel(status) {
+    const labels = {
+        registered: 'Confirmada',
+        pending_verification: 'Pendiente de verificación',
+        cancelled: 'Anulada'
+    };
+
+    return labels[status] || status || '—';
+}
+
+async function cancelRegistration(id, button) {
+    const registration = registrations.find(item => item.id === id);
+
+    if (!registration || registration.status === 'cancelled') return;
+
+    const pair = pairPlayers(id).map(player => player.full_name).join(' / ')
+        || 'Pareja sin datos';
+    const confirmed = window.confirm(
+        `Vas a anular la inscripción ${registration.registration_code} (${pair}).\n\n`
+        + 'La inscripción dejará de contar en la operativa y no admitirá nuevos cobros. '
+        + 'Se conservarán los jugadores, consentimientos y todo el historial económico.\n\n'
+        + '¿Quieres continuar?'
+    );
+
+    if (!confirmed) return;
+
+    const originalText = button?.textContent || 'Anular';
+    if (button) {
+        button.disabled = true;
+        button.textContent = 'Anulando…';
+    }
+
+    try {
+        const { error } = await supabase.rpc('cancel_registration', {
+            p_registration_id: id
+        });
+
+        if (error) throw error;
+
+        await load();
+
+        if ($('#admin-notice')) {
+            $('#admin-notice').textContent =
+                `La inscripción ${registration.registration_code} se ha anulado correctamente.`;
+        }
+    } catch (error) {
+        fail('No se pudo anular la inscripción: ' + (error?.message || 'Error desconocido.'));
+        if (button?.isConnected) {
+            button.disabled = false;
+            button.textContent = originalText;
+        }
+    }
 }
 
 async function init() {
@@ -359,7 +432,7 @@ function renderRegistrations() {
     const query = ($('#search-input')?.value || '').trim().toLowerCase();
     const category = $('#category-filter')?.value || '';
 
-    const filtered = visibleRegs().filter(registration => {
+    const filtered = registrationListRegs().filter(registration => {
         const pair = pairPlayers(registration.id);
 
         const haystack = [
@@ -393,15 +466,14 @@ function renderRegistrations() {
                     <td>${Number(registration.meal_guests || 0)}</td>
                     <td>
                         <span class="status-pill">
-                            ${esc(registration.status || registration.confirmation_channel || '—')}
+                            ${esc(registrationStatusLabel(registration.status || registration.confirmation_channel))}
                         </span>
                     </td>
                     <td>
-                        <button class="table-action"
-                            data-edit="${esc(registration.id)}"
-                            type="button">
-                            Editar
-                        </button>
+                        ${registration.status === 'cancelled'
+                    ? '<span class="empty-cell">—</span>'
+                    : `<button class="table-action" data-edit="${esc(registration.id)}" type="button">Editar</button>
+                               <button class="table-action" data-cancel="${esc(registration.id)}" type="button">Anular</button>`}
                     </td>
                 </tr>
             `;
@@ -417,6 +489,12 @@ function renderRegistrations() {
     document.querySelectorAll('[data-edit]').forEach(button => {
         button.addEventListener('click', () =>
             openEdit(button.dataset.edit)
+        );
+    });
+
+    document.querySelectorAll('[data-cancel]').forEach(button => {
+        button.addEventListener('click', () =>
+            cancelRegistration(button.dataset.cancel, button)
         );
     });
 }
@@ -556,6 +634,12 @@ function renderNotifications() {
 function renderFinance() {
     const rows = visibleRegs();
     const ids = new Set(rows.map(registration => registration.id));
+    const allEventIds = new Set(eventRegs().map(registration => registration.id));
+    const cancelledIds = new Set(
+        eventRegs()
+            .filter(registration => registration.status === 'cancelled')
+            .map(registration => registration.id)
+    );
     const list = charges.filter(charge => ids.has(charge.registration_id));
     const expected = list.reduce((sum, charge) => sum + Number(charge.total_amount || 0), 0);
     const collected = list.reduce((sum, charge) => sum + chargePaidAmount(charge.id), 0);
@@ -572,6 +656,17 @@ function renderFinance() {
     $('#finance-meals').textContent = money(meals);
     $('#finance-sport-pending').textContent = money(Math.max(0, sport - sportPaid));
     $('#finance-meals-pending').textContent = money(Math.max(0, meals - (collected - sportPaid)));
+
+    const cancelledCollected = payments
+        .filter(payment =>
+            cancelledIds.has(payment.registration_id)
+            && payment.status === 'received'
+        )
+        .reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+
+    if ($('#finance-cancelled-collected')) {
+        $('#finance-cancelled-collected').textContent = money(cancelledCollected);
+    }
 
     const query = ($('#payment-search')?.value || '').trim().toLowerCase();
     const stateFilter = $('#payment-status-filter')?.value || '';
@@ -627,12 +722,15 @@ function renderFinance() {
         button.addEventListener('click', () => openEconomic(button.dataset.economic));
     });
 
-    const recent = payments.filter(payment => ids.has(payment.registration_id)).slice(0, 20);
+    const recent = payments.filter(payment => allEventIds.has(payment.registration_id)).slice(0, 20);
     $('#payment-history-rows').innerHTML = recent.length ? recent.map(payment => {
         const registration = registrations.find(item => item.id === payment.registration_id);
+        const cancelledLabel = registration?.status === 'cancelled'
+            ? '<small>Inscripción anulada</small>'
+            : '';
         return `<tr>
             <td>${dateTime(payment.received_at)}</td>
-            <td><strong>${esc(registration?.registration_code || '—')}</strong><small>${esc(pairPlayers(payment.registration_id).map(player => player.full_name).join(' / '))}</small></td>
+            <td><strong>${esc(registration?.registration_code || '—')}</strong><small>${esc(pairPlayers(payment.registration_id).map(player => player.full_name).join(' / '))}</small>${cancelledLabel}</td>
             <td>${esc(methodLabels[payment.payment_method] || payment.payment_method)}</td>
             <td><strong>${money(payment.amount)}</strong></td>
             <td><span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">${payment.status === 'voided' ? 'Anulado' : 'Recibido'}</span></td>
@@ -914,6 +1012,7 @@ $('#close-economic-dialog')?.addEventListener('click', () => {
 $('#event-filter')?.addEventListener('change', render);
 $('#search-input')?.addEventListener('input', renderRegistrations);
 $('#category-filter')?.addEventListener('change', renderRegistrations);
+$('#registration-status-filter')?.addEventListener('change', renderRegistrations);
 $('#payment-search')?.addEventListener('input', renderFinance);
 $('#payment-status-filter')?.addEventListener('change', renderFinance);
 $('#refresh-admin')?.addEventListener('click', load);
