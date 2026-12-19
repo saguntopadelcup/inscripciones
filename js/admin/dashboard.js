@@ -140,6 +140,30 @@ function financeFor(registrationId) {
     };
 }
 
+function paymentStatus(registrationId) {
+    const finance = financeFor(registrationId);
+    if (finance.expected > 0 && finance.pending <= 0.009) return 'paid';
+    if (finance.collected > 0) return 'partial';
+    return 'pending';
+}
+
+function statusPill(status) {
+    const labels = { paid: 'Todo pagado', partial: 'Pago parcial', pending: 'Pendiente' };
+    return `<span class="payment-status ${status}">${labels[status]}</span>`;
+}
+
+function playerChargeStatus(registrationId, type) {
+    const charge = ownCharges(registrationId).find(item => item.charge_type === type);
+    if (!charge) return { exists: false, paid: false, pending: 0 };
+    const pending = Math.max(0, Number(charge.total_amount || 0) - chargePaidAmount(charge.id));
+    return {
+        exists: true,
+        quantity: Number(charge.quantity || 0),
+        paid: pending <= 0.009,
+        pending
+    };
+}
+
 function selectedEvent() {
     return $('#event-filter')?.value || '';
 }
@@ -532,156 +556,88 @@ function renderNotifications() {
 function renderFinance() {
     const rows = visibleRegs();
     const ids = new Set(rows.map(registration => registration.id));
-
-    const list = charges.filter(charge =>
-        ids.has(charge.registration_id)
-    );
-
-    const expected = list.reduce(
-        (sum, charge) => sum + Number(charge.total_amount || 0),
-        0
-    );
-
-    const collected = list.reduce(
-        (sum, charge) => sum + chargePaidAmount(charge.id),
-        0
-    );
-
-    const sport = list
-        .filter(charge => charge.charge_type.startsWith('registration_'))
-        .reduce((sum, charge) =>
-            sum + Number(charge.total_amount || 0), 0);
-
-    const sportPaid = list
-        .filter(charge => charge.charge_type.startsWith('registration_'))
-        .reduce((sum, charge) =>
-            sum + chargePaidAmount(charge.id), 0);
-
+    const list = charges.filter(charge => ids.has(charge.registration_id));
+    const expected = list.reduce((sum, charge) => sum + Number(charge.total_amount || 0), 0);
+    const collected = list.reduce((sum, charge) => sum + chargePaidAmount(charge.id), 0);
+    const sportCharges = list.filter(charge => charge.charge_type.startsWith('registration_'));
+    const sport = sportCharges.reduce((sum, charge) => sum + Number(charge.total_amount || 0), 0);
+    const sportPaid = sportCharges.reduce((sum, charge) => sum + chargePaidAmount(charge.id), 0);
     const meals = expected - sport;
 
     $('#finance-expected').textContent = money(expected);
     $('#finance-collected').textContent = money(collected);
-    $('#finance-pending').textContent = money(
-        Math.max(0, expected - collected)
-    );
-
-    $('#finance-coverage').textContent = expected
-        ? `${Math.round(collected / expected * 100)} %`
-        : '0 %';
-
+    $('#finance-pending').textContent = money(Math.max(0, expected - collected));
+    $('#finance-coverage').textContent = expected ? `${Math.round(collected / expected * 100)} %` : '0 %';
     $('#finance-sport').textContent = money(sport);
     $('#finance-meals').textContent = money(meals);
+    $('#finance-sport-pending').textContent = money(Math.max(0, sport - sportPaid));
+    $('#finance-meals-pending').textContent = money(Math.max(0, meals - (collected - sportPaid)));
 
-    $('#finance-sport-pending').textContent = money(
-        Math.max(0, sport - sportPaid)
-    );
-
-    $('#finance-meals-pending').textContent = money(
-        Math.max(0, meals - (collected - sportPaid))
-    );
-
-    const query = ($('#payment-search')?.value || '')
-        .trim()
-        .toLowerCase();
-
-    const filtered = rows.filter(registration =>
-        [
-            registration.registration_code,
-            ...pairPlayers(registration.id).map(player => player.full_name)
-        ].join(' ').toLowerCase().includes(query)
-    );
-
-    $('#payment-registration-rows').innerHTML = filtered.length
-        ? filtered.map(registration => {
-            const finance = financeFor(registration.id);
-            const names = pairPlayers(registration.id)
-                .map(player => player.full_name)
-                .join(' / ');
-
-            const status = finance.pending <= 0 && finance.expected > 0
-                ? '<span class="status-pill">Pagado</span>'
-                : finance.collected > 0
-                    ? '<span class="status-pill pending">Parcial</span>'
-                    : '<span class="status-pill pending">Pendiente</span>';
-
-            return `
-                <tr>
-                    <td>
-                        <strong>${esc(registration.registration_code)}</strong>
-                        <small>${esc(names)}</small>
-                    </td>
-                    <td>${esc(eventName(registration))}</td>
-                    <td>${money(finance.expected)}</td>
-                    <td>${money(finance.collected)}</td>
-                    <td><strong>${money(finance.pending)}</strong></td>
-                    <td>${status}</td>
-                    <td>
-                        <button class="table-action primary-table-action"
-                            data-economic="${esc(registration.id)}"
-                            type="button">
-                            Ver ficha
-                        </button>
-                    </td>
-                </tr>
-            `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="7" class="empty-cell">
-                    No hay inscripciones para este filtro.
-                </td>
-            </tr>
-        `;
-
-    document.querySelectorAll('[data-economic]').forEach(button => {
-        button.addEventListener('click', () =>
-            openEconomic(button.dataset.economic)
-        );
+    const query = ($('#payment-search')?.value || '').trim().toLowerCase();
+    const stateFilter = $('#payment-status-filter')?.value || '';
+    const filtered = rows.filter(registration => {
+        const pair = pairPlayers(registration.id);
+        const haystack = [registration.registration_code, ...pair.map(player => player.full_name)].join(' ').toLowerCase();
+        const state = paymentStatus(registration.id);
+        return (!query || haystack.includes(query)) && (!stateFilter || state === stateFilter);
     });
 
-    const recent = payments
-        .filter(payment => ids.has(payment.registration_id))
-        .slice(0, 20);
+    $('#payment-registration-list').innerHTML = filtered.length ? filtered.map(registration => {
+        const pair = pairPlayers(registration.id);
+        const finance = financeFor(registration.id);
+        const p1 = pair.find(player => Number(player.player_number) === 1);
+        const p2 = pair.find(player => Number(player.player_number) === 2);
+        const sport1 = playerChargeStatus(registration.id, 'registration_player_1');
+        const sport2 = playerChargeStatus(registration.id, 'registration_player_2');
+        const meal1 = playerChargeStatus(registration.id, 'meal_player_1');
+        const meal2 = playerChargeStatus(registration.id, 'meal_player_2');
+        const guestCharge = ownCharges(registration.id).find(item => item.charge_type === 'meal_guests');
+        const guestPaidQty = guestCharge ? chargePaidQuantity(guestCharge.id) : 0;
+        const guestQty = Number(guestCharge?.quantity || 0);
+        const guestPending = Math.max(0, guestQty - guestPaidQty);
+        const personMarkup = (player, sportState, mealState) => {
+            if (!player) return '';
+            const sportLabel = sportState.exists
+                ? (sportState.paid ? '<b class="mini-paid">Pagada</b>' : '<b class="mini-pending">Pendiente</b>')
+                : '<b class="mini-unknown">Sin desglose</b>';
+            const mealLabel = mealState.exists && mealState.quantity > 0
+                ? `<span>Comida ${mealState.paid ? '<b class="mini-paid">Pagada</b>' : '<b class="mini-pending">Pendiente</b>'}</span>`
+                : (mealState.exists ? '<span><b class="mini-unknown">Sin comida</b></span>' : '');
+            return `<div class="person-payment"><strong>${esc(player.full_name)}</strong><span>Inscripción ${sportLabel}</span>${mealLabel}</div>`;
+        };
+        const people = personMarkup(p1, sport1, meal1) + personMarkup(p2, sport2, meal2);
+        const mealSummary = guestQty
+            ? `<span class="guest-payment">${guestPaidQty}/${guestQty} acompañantes pagados${guestPending ? ` · ${guestPending} pendientes` : ''}</span>`
+            : '';
+        return `<article class="payment-registration-card">
+            <div class="payment-card-top">
+                <div><span class="registration-code">${esc(registration.registration_code)}</span><h3>${esc(pair.map(player => player.full_name).join(' / ') || 'Pareja sin datos')}</h3><small>${esc(eventName(registration))} · ${esc(registration.category || 'Sin categoría')}</small></div>
+                ${statusPill(paymentStatus(registration.id))}
+            </div>
+            <div class="payment-people">${people || '<span class="mini-unknown">Jugadores no disponibles</span>'}</div>
+            ${mealSummary ? `<div class="guest-payment-row">${mealSummary}</div>` : ''}
+            <div class="payment-card-bottom">
+                <div class="payment-amounts"><span>Pagado <strong>${money(finance.collected)}</strong></span><span>Pendiente <strong class="${finance.pending > 0 ? 'amount-pending' : 'amount-paid'}">${money(finance.pending)}</strong></span></div>
+                <button class="primary-button payment-manage-button" data-economic="${esc(registration.id)}" type="button">${finance.pending > 0 ? 'Gestionar pagos' : 'Ver detalle'}</button>
+            </div>
+        </article>`;
+    }).join('') : '<div class="empty-cell">No hay inscripciones para estos filtros.</div>';
 
-    $('#payment-history-rows').innerHTML = recent.length
-        ? recent.map(payment => {
-            const registration = registrations.find(item =>
-                item.id === payment.registration_id
-            );
+    document.querySelectorAll('[data-economic]').forEach(button => {
+        button.addEventListener('click', () => openEconomic(button.dataset.economic));
+    });
 
-            const payer = (
-                payment.payer_type === 'player_1'
-                || payment.payer_type === 'player_2'
-            )
-                ? pairPlayers(payment.registration_id)
-                    .find(player => player.id === payment.payer_player_id)
-                    ?.full_name || payerLabels[payment.payer_type]
-                : payment.payer_label || payerLabels[payment.payer_type];
-
-            return `
-                <tr>
-                    <td>${dateTime(payment.received_at)}</td>
-                    <td>
-                        <strong>${esc(registration?.registration_code || '—')}</strong>
-                    </td>
-                    <td>${esc(payer)}</td>
-                    <td>${esc(methodLabels[payment.payment_method] || payment.payment_method)}</td>
-                    <td><strong>${money(payment.amount)}</strong></td>
-                    <td>
-                        <span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">
-                            ${payment.status === 'voided' ? 'Anulado' : 'Recibido'}
-                        </span>
-                    </td>
-                </tr>
-            `;
-        }).join('')
-        : `
-            <tr>
-                <td colspan="6" class="empty-cell">
-                    Todavía no hay cobros registrados.
-                </td>
-            </tr>
-        `;
+    const recent = payments.filter(payment => ids.has(payment.registration_id)).slice(0, 20);
+    $('#payment-history-rows').innerHTML = recent.length ? recent.map(payment => {
+        const registration = registrations.find(item => item.id === payment.registration_id);
+        return `<tr>
+            <td>${dateTime(payment.received_at)}</td>
+            <td><strong>${esc(registration?.registration_code || '—')}</strong><small>${esc(pairPlayers(payment.registration_id).map(player => player.full_name).join(' / '))}</small></td>
+            <td>${esc(methodLabels[payment.payment_method] || payment.payment_method)}</td>
+            <td><strong>${money(payment.amount)}</strong></td>
+            <td><span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">${payment.status === 'voided' ? 'Anulado' : 'Recibido'}</span></td>
+        </tr>`;
+    }).join('') : '<tr><td colspan="5" class="empty-cell">Todavía no hay cobros registrados.</td></tr>';
 }
 
 function openEdit(id) {
@@ -753,97 +709,63 @@ $('#close-dialog')?.addEventListener('click', () =>
 
 function renderChargeDetail(registrationId) {
     const list = ownCharges(registrationId);
+    const names = {
+        registration_player_1: 'Inscripción deportiva · Jugador 1',
+        registration_player_2: 'Inscripción deportiva · Jugador 2',
+        meal_player_1: 'Comida · Jugador 1',
+        meal_player_2: 'Comida · Jugador 2',
+        meal_guests: 'Comida · Acompañantes'
+    };
 
-    $('#economic-charge-list').innerHTML = list.length
-        ? list.map(charge => {
-            const paid = chargePaidAmount(charge.id);
-            const paidQty = chargePaidQuantity(charge.id);
-            const remain = Math.max(
-                0,
-                Number(charge.total_amount) - paid
-            );
-
-            const state = remain <= 0
-                ? '<span class="status-pill">Pagado</span>'
+    $('#economic-charge-list').innerHTML = list.length ? list.map(charge => {
+        const paid = chargePaidAmount(charge.id);
+        const paidQty = chargePaidQuantity(charge.id);
+        const remain = Math.max(0, Number(charge.total_amount) - paid);
+        const state = Number(charge.quantity) === 0
+            ? '<span class="payment-status paid">No solicitado</span>'
+            : remain <= 0.009
+                ? '<span class="payment-status paid">Pagado</span>'
                 : paid > 0
-                    ? '<span class="status-pill pending">Parcial</span>'
-                    : '<span class="status-pill pending">Pendiente</span>';
-
-            return `
-                <div class="charge-row">
-                    <div class="charge-main">
-                        <strong>${esc(charge.description)}</strong>
-                        <small>
-                            ${Number(charge.quantity)} × ${money(charge.unit_price)}
-                            · ${paidQty}/${Number(charge.quantity)} unidades abonadas
-                        </small>
-                    </div>
-                    <div class="charge-amounts">
-                        <strong>${money(charge.total_amount)}</strong>
-                        <small>Pendiente: ${money(remain)}</small>
-                        ${state}
-                    </div>
-                </div>
-            `;
-        }).join('')
-        : `
-            <p class="empty-cell">
-                No hay conceptos económicos generados para esta inscripción.
-            </p>
-        `;
+                    ? '<span class="payment-status partial">Parcial</span>'
+                    : '<span class="payment-status pending">Pendiente</span>';
+        return `<div class="charge-row">
+            <div class="charge-main"><strong>${esc(names[charge.charge_type] || charge.description)}</strong>
+            <small>${Number(charge.quantity)} × ${money(charge.unit_price)} · ${paidQty}/${Number(charge.quantity)} unidades pagadas</small></div>
+            <div class="charge-amounts"><strong>${money(charge.total_amount)}</strong><small>Falta ${money(remain)}</small>${state}</div>
+        </div>`;
+    }).join('') : '<p class="empty-cell">No hay conceptos económicos generados para esta inscripción.</p>';
 
     $('#payment-allocation-fields').innerHTML = list.map(charge => {
         const paidQty = chargePaidQuantity(charge.id);
-        const remaining = Math.max(
-            0,
-            Number(charge.quantity) - paidQty
-        );
-
-        const remainAmount = Math.max(
-            0,
-            Number(charge.total_amount) - chargePaidAmount(charge.id)
-        );
-
-        if (!remaining || !remainAmount) {
-            return `
-                <div class="allocation-row allocation-complete">
-                    <span><strong>${esc(charge.description)}</strong></span>
-                    <strong>Completado</strong>
-                </div>
-            `;
+        const remaining = Math.max(0, Number(charge.quantity) - paidQty);
+        if (Number(charge.quantity) === 0) {
+            return `<div class="allocation-row allocation-complete"><span><strong>${esc(names[charge.charge_type] || charge.description)}</strong></span><strong>No solicitado</strong></div>`;
         }
-
-        return `
-            <label class="allocation-row">
-                <span>
-                    <strong>${esc(charge.description)}</strong>
-                    <small>
-                        ${remaining} unidad(es) · ${money(charge.unit_price)} por unidad
-                    </small>
-                </span>
-                <span class="allocation-control">
-                    <input
-                        type="number"
-                        min="0"
-                        max="${remaining}"
-                        step="1"
-                        value="0"
-                        data-charge-id="${esc(charge.id)}"
-                        data-unit-price="${Number(charge.unit_price)}">
-                    <small>/ ${remaining}</small>
-                </span>
-            </label>
-        `;
+        if (!remaining) {
+            return `<div class="allocation-row allocation-complete"><span><strong>${esc(names[charge.charge_type] || charge.description)}</strong></span><strong>Ya pagado</strong></div>`;
+        }
+        const isGuests = charge.charge_type === 'meal_guests';
+        return `<label class="allocation-row allocation-select-row">
+            <span><strong>${esc(names[charge.charge_type] || charge.description)}</strong>
+            <small>${isGuests ? `${remaining} acompañante(s) pendientes · ${money(charge.unit_price)} cada uno` : `${money(charge.unit_price)} · marca cuando esté pagado`}</small></span>
+            <span class="allocation-control">${isGuests
+                ? `<input type="number" min="0" max="${remaining}" step="1" value="0" data-charge-id="${esc(charge.id)}" data-unit-price="${Number(charge.unit_price)}">`
+                : `<input type="checkbox" value="0" data-charge-id="${esc(charge.id)}" data-unit-price="${Number(charge.unit_price)}" data-single="true">`}
+            </span>
+        </label>`;
     }).join('');
 
     document.querySelectorAll('[data-charge-id]').forEach(input => {
+        input.addEventListener('change', () => {
+            if (input.dataset.single === 'true') input.value = input.checked ? '1' : '0';
+            updatePaymentTotal();
+        });
         input.addEventListener('input', () => {
+            if (input.dataset.single === 'true') return;
             const max = Number(input.max);
-            const value = Number(input.value);
-
-            if (value < 0) input.value = '0';
-            if (value > max) input.value = String(max);
-
+            if (input.value === '') input.value = '0';
+            if (Number(input.value) < 0) input.value = '0';
+            if (Number(input.value) > max) input.value = String(max);
             updatePaymentTotal();
         });
     });
@@ -853,54 +775,19 @@ function renderChargeDetail(registrationId) {
 }
 
 function renderDetailHistory(registrationId) {
-    const list = payments.filter(payment =>
-        payment.registration_id === registrationId
-    );
-
-    $('#economic-payment-history').innerHTML = list.length
-        ? list.map(payment => {
-            const payer = (
-                payment.payer_type === 'player_1'
-                || payment.payer_type === 'player_2'
-            )
-                ? pairPlayers(registrationId)
-                    .find(player => player.id === payment.payer_player_id)
-                    ?.full_name || payerLabels[payment.payer_type]
-                : payment.payer_label || payerLabels[payment.payer_type];
-
-            const assigned = allocations
-                .filter(allocation => allocation.payment_id === payment.id)
-                .map(allocation => {
-                    const charge = charges.find(item =>
-                        item.id === allocation.charge_id
-                    );
-
-                    return `${charge?.description || 'Concepto'} (${allocation.quantity})`;
-                })
-                .join(' · ');
-
-            return `
-                <div class="history-row">
-                    <div>
-                        <strong>${money(payment.amount)} · ${esc(payer)}</strong>
-                        <small>
-                            ${dateTime(payment.received_at)}
-                            · ${esc(methodLabels[payment.payment_method] || payment.payment_method)}
-                        </small>
-                        <small>${esc(assigned || 'Sin asignaciones')}</small>
-                        ${payment.notes
-                    ? `<small>Nota: ${esc(payment.notes)}</small>`
-                    : ''}
-                    </div>
-                    <span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">
-                        ${payment.status === 'voided' ? 'Anulado' : 'Recibido'}
-                    </span>
-                </div>
-            `;
-        }).join('')
-        : `
-            <p class="empty-cell">No hay cobros registrados.</p>
-        `;
+    const list = payments.filter(payment => payment.registration_id === registrationId);
+    $('#economic-payment-history').innerHTML = list.length ? list.map(payment => {
+        const assigned = allocations.filter(allocation => allocation.payment_id === payment.id).map(allocation => {
+            const charge = charges.find(item => item.id === allocation.charge_id);
+            return `${charge?.description || 'Concepto'} (${allocation.quantity})`;
+        }).join(' · ');
+        return `<div class="history-row"><div>
+            <strong>${money(payment.amount)}</strong>
+            <small>${dateTime(payment.received_at)} · ${esc(methodLabels[payment.payment_method] || payment.payment_method)}</small>
+            <small>${esc(assigned || 'Sin desglose')}</small>
+            ${payment.notes ? `<small>Nota: ${esc(payment.notes)}</small>` : ''}
+        </div><span class="status-pill ${payment.status === 'voided' ? 'pending' : ''}">${payment.status === 'voided' ? 'Anulado' : 'Recibido'}</span></div>`;
+    }).join('') : '<p class="empty-cell">No hay cobros registrados.</p>';
 }
 
 function updatePaymentTotal() {
@@ -918,48 +805,34 @@ function updatePaymentTotal() {
 
 function openEconomic(id) {
     const registration = registrations.find(item => item.id === id);
-
     if (!registration) return;
-
     activeEconomicRegistrationId = id;
-
     const finance = financeFor(id);
     const pair = pairPlayers(id);
-
     $('#economic-title').textContent = registration.registration_code;
-
-    $('#economic-subtitle').textContent =
-        `${pair.map(player => player.full_name).join(' / ')} · ${eventName(registration)}`;
-
+    $('#economic-subtitle').textContent = `${pair.map(player => player.full_name).join(' / ')} · ${eventName(registration)}`;
     $('#detail-expected').textContent = money(finance.expected);
     $('#detail-collected').textContent = money(finance.collected);
     $('#detail-pending').textContent = money(finance.pending);
-
     $('#payment-form-error').textContent = '';
     $('#payment-form-success').textContent = '';
-
-    $('#payment-payer-type').value = 'player_1';
     $('#payment-method').value = 'cash';
-    $('#payment-payer-label').value = '';
     $('#payment-notes').value = '';
-
-    togglePayerLabel();
     renderChargeDetail(id);
-
     $('#economic-dialog').showModal();
 }
 
-function togglePayerLabel() {
-    const isOther = $('#payment-payer-type').value === 'other';
-
-    $('#payer-label-wrap').hidden = !isOther;
-
-    if (!isOther) {
-        $('#payment-payer-label').value = '';
-    }
-}
-
-$('#payment-payer-type')?.addEventListener('change', togglePayerLabel);
+$('#select-all-pending')?.addEventListener('click', () => {
+    document.querySelectorAll('[data-charge-id]').forEach(input => {
+        if (input.dataset.single === 'true') {
+            input.checked = true;
+            input.value = '1';
+        } else {
+            input.value = input.max;
+        }
+    });
+    updatePaymentTotal();
+});
 
 $('#economic-form')?.addEventListener('submit', async event => {
     event.preventDefault();
@@ -988,24 +861,6 @@ $('#economic-form')?.addEventListener('submit', async event => {
         return;
     }
 
-    const payerType = $('#payment-payer-type').value;
-    const pair = pairPlayers(id);
-
-    const payerPlayer = payerType === 'player_1'
-        ? pair.find(player => Number(player.player_number) === 1)
-        : payerType === 'player_2'
-            ? pair.find(player => Number(player.player_number) === 2)
-            : null;
-
-    if (
-        (payerType === 'player_1' || payerType === 'player_2')
-        && !payerPlayer
-    ) {
-        errorNode.textContent =
-            'No se encuentra el jugador seleccionado.';
-        return;
-    }
-
     button.disabled = true;
     button.textContent = 'REGISTRANDO…';
 
@@ -1013,12 +868,10 @@ $('#economic-form')?.addEventListener('submit', async event => {
         const { error } = await supabase.rpc('record_payment', {
             p_registration_id: id,
             p_payment_method: $('#payment-method').value,
-            p_payer_type: payerType,
+            p_payer_type: 'pair',
             p_allocations: selected,
-            p_payer_player_id: payerPlayer?.id || null,
-            p_payer_label: payerType === 'other'
-                ? ($('#payment-payer-label').value.trim() || 'Acompañantes')
-                : null,
+            p_payer_player_id: null,
+            p_payer_label: null,
             p_notes: $('#payment-notes').value.trim() || null
         });
 
@@ -1062,6 +915,7 @@ $('#event-filter')?.addEventListener('change', render);
 $('#search-input')?.addEventListener('input', renderRegistrations);
 $('#category-filter')?.addEventListener('change', renderRegistrations);
 $('#payment-search')?.addEventListener('input', renderFinance);
+$('#payment-status-filter')?.addEventListener('change', renderFinance);
 $('#refresh-admin')?.addEventListener('click', load);
 
 $('#logout-button')?.addEventListener('click', async () => {

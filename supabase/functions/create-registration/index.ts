@@ -1,4 +1,3 @@
-
 import {
   createClient,
   type SupabaseClient,
@@ -191,7 +190,7 @@ function validatePlayer(player: PlayerInput) {
 /**
  * Elimina únicamente una inscripción incompleta.
  *
- * Esta función solo se utiliza cuando todavía no se han
+ * Esta función solo se utiliza cuando todavÃa no se han
  * completado los dos jugadores y sus notificaciones.
  *
  * Los errores de limpieza se registran individualmente
@@ -314,7 +313,7 @@ Deno.serve(async (req) => {
   // sus consentimientos y sus notificaciones.
   //
   // A partir de ese momento nunca eliminaremos la inscripción
-  // por un fallo en el envío de los correos.
+  // por un fallo en el envÃo de los correos.
   let registrationReadyForVerification = false;
 
   try {
@@ -327,7 +326,7 @@ Deno.serve(async (req) => {
       return json({
         success: false,
         message:
-          'Los datos de la prueba o la categoría no son válidos.',
+          'Los datos de la prueba o la categorÃa no son válidos.',
       }, 400);
     }
 
@@ -447,10 +446,11 @@ Deno.serve(async (req) => {
 
     const db = createClient(url, key);
 
-    // Comprobar que el evento existe y está activo.
+    // Comprobar que el evento existe, está activo y tiene
+    // configurado el cierre de inscripciones.
     const { data: event, error: eventError } = await db
       .from('events')
-      .select('id')
+      .select('id, registration_close_at')
       .eq('slug', EVENT_SLUG)
       .eq('active', true)
       .single();
@@ -459,6 +459,35 @@ Deno.serve(async (req) => {
       return json({
         success: false,
         message: 'Las inscripciones no están disponibles.',
+      }, 409);
+    }
+
+    // El cierre se compara como instante absoluto. PostgreSQL
+    // almacena TIMESTAMPTZ y el valor devuelto incluye su zona.
+    // La hora del cliente nunca interviene en esta comprobación.
+    if (!event.registration_close_at) {
+      console.error(
+        'El evento no tiene configurada la fecha de cierre de inscripciones.',
+      );
+
+      return json({
+        success: false,
+        message:
+          'Las inscripciones no están disponibles en este momento.',
+      }, 409);
+    }
+
+    const registrationCloseAt = Date.parse(
+      event.registration_close_at,
+    );
+
+    if (
+      !Number.isFinite(registrationCloseAt) ||
+      Date.now() >= registrationCloseAt
+    ) {
+      return json({
+        success: false,
+        message: 'El plazo de inscripción ha finalizado.',
       }, 409);
     }
 
@@ -608,7 +637,7 @@ Deno.serve(async (req) => {
     // - Las notificaciones.
     // - Los cinco conceptos económicos.
     //
-    // Los fallos de envío de correo NO deben eliminarla.
+    // Los fallos de envÃo de correo NO deben eliminarla.
     registrationReadyForVerification = true;
 
     // -----------------------------------------------------
@@ -671,7 +700,7 @@ Deno.serve(async (req) => {
         });
 
         console.error(
-          `Error de envío al jugador ${player.player_number}:`,
+          `Error de envÃo al jugador ${player.player_number}:`,
           sendError,
         );
       }
@@ -706,7 +735,7 @@ Deno.serve(async (req) => {
   } catch (error) {
     console.error('create-registration:', error);
 
-    // Solo eliminar si la inscripción todavía no ha llegado
+    // Solo eliminar si la inscripción todavÃa no ha llegado
     // a tener los dos jugadores y sus notificaciones guardados.
     //
     // Nunca borrar una inscripción por un fallo de Resend.
@@ -743,3 +772,4 @@ Deno.serve(async (req) => {
     }, 500);
   }
 });
+

@@ -118,13 +118,15 @@
             <section class="admin-section" id="payments">
                 <div class="section-heading">
                     <div>
-                        <p class="eyebrow coral-text">CONTROL ECONÓMICO</p>
-                        <h2>Cobros y pendientes</h2>
+                        <p class="eyebrow coral-text">CONTROL DE INSCRIPCIONES</p>
+                        <h2>Quién ha pagado y quién no</h2>
+                        <p class="section-intro">Consulta el estado de cada jugador y registra los cobros sin indicar
+                            quién entrega el dinero.</p>
                     </div>
                     <div class="payment-toolbar">
-                        <label class="sr-only" for="event-filter">Evento</label>
-                        <select id="event-filter" aria-label="Filtrar por evento">
-                            <option value="">Todos los eventos</option>
+                        <label class="sr-only" for="event-filter">Prueba</label>
+                        <select id="event-filter" aria-label="Filtrar por prueba">
+                            <option value="">Todas las pruebas</option>
                         </select>
                         <button id="refresh-admin" class="secondary-button" type="button">
                             <i data-lucide="refresh-cw"></i> Actualizar
@@ -133,93 +135,50 @@
                 </div>
 
                 <div class="finance-grid">
-                    <article class="finance-card">
-                        <span>PREVISTO</span>
-                        <strong id="finance-expected">—</strong>
-                        <small>Importe total de conceptos</small>
-                    </article>
-                    <article class="finance-card">
-                        <span>COBRADO</span>
-                        <strong id="finance-collected">—</strong>
-                        <small>Pagos recibidos y asignados</small>
-                    </article>
-                    <article class="finance-card">
-                        <span>PENDIENTE</span>
-                        <strong id="finance-pending">—</strong>
-                        <small>Importe aún por cobrar</small>
-                    </article>
-                    <article class="finance-card">
-                        <span>COBERTURA</span>
-                        <strong id="finance-coverage">—</strong>
-                        <small>Porcentaje cobrado</small>
-                    </article>
+                    <article class="finance-card"><span>TOTAL PREVISTO</span><strong
+                            id="finance-expected">—</strong><small>Inscripciones y comidas</small></article>
+                    <article class="finance-card"><span>YA COBRADO</span><strong
+                            id="finance-collected">—</strong><small>Importe registrado</small></article>
+                    <article class="finance-card finance-card-pending"><span>FALTA POR COBRAR</span><strong
+                            id="finance-pending">—</strong><small>Importe pendiente</small></article>
+                    <article class="finance-card"><span>INSCRIPCIONES COMPLETAS</span><strong
+                            id="finance-coverage">—</strong><small>Porcentaje cobrado</small></article>
                 </div>
 
                 <div class="finance-breakdown">
-                    <div>
-                        <span>Inscripciones deportivas</span>
-                        <strong id="finance-sport">—</strong>
-                    </div>
-                    <div>
-                        <span>Comidas</span>
-                        <strong id="finance-meals">—</strong>
-                    </div>
-                    <div>
-                        <span>Pendiente inscripciones</span>
-                        <strong id="finance-sport-pending">—</strong>
-                    </div>
-                    <div>
-                        <span>Pendiente comidas</span>
-                        <strong id="finance-meals-pending">—</strong>
-                    </div>
+                    <div><span>Inscripciones deportivas</span><strong id="finance-sport">—</strong></div>
+                    <div><span>Comidas</span><strong id="finance-meals">—</strong></div>
+                    <div><span>Pendiente inscripciones</span><strong id="finance-sport-pending">—</strong></div>
+                    <div><span>Pendiente comidas</span><strong id="finance-meals-pending">—</strong></div>
                 </div>
 
-                <div class="section-subheading">
-                    <div>
-                        <h3>Estado económico por inscripción</h3>
-                        <p>Consulta el desglose y registra cobros presenciales.</p>
-                    </div>
-                    <input id="payment-search" type="search" placeholder="Buscar código o jugador…"
+                <div class="payment-filters">
+                    <input id="payment-search" type="search" placeholder="Buscar por nombre o código…"
                         aria-label="Buscar inscripción">
+                    <select id="payment-status-filter" aria-label="Filtrar por estado de pago">
+                        <option value="">Todos los estados</option>
+                        <option value="pending">Con pagos pendientes</option>
+                        <option value="paid">Todo pagado</option>
+                        <option value="partial">Pago parcial</option>
+                    </select>
                 </div>
 
-                <div class="table-wrap">
-                    <table class="finance-table">
-                        <thead>
-                            <tr>
-                                <th>Inscripción / Pareja</th>
-                                <th>Evento</th>
-                                <th>Previsto</th>
-                                <th>Cobrado</th>
-                                <th>Pendiente</th>
-                                <th>Estado</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody id="payment-registration-rows">
-                            <tr>
-                                <td colspan="7" class="empty-cell">
-                                    Cargando información económica…
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
+                <div id="payment-registration-list" class="payment-registration-list">
+                    <div class="empty-cell">Cargando inscripciones…</div>
                 </div>
 
                 <div class="section-subheading history-heading">
                     <div>
-                        <h3>Últimos cobros</h3>
-                        <p>Registro de operaciones presenciales.</p>
+                        <h3>Últimos cobros registrados</h3>
+                        <p>Historial para consultar cuándo se registró cada pago.</p>
                     </div>
                 </div>
-
                 <div class="table-wrap">
                     <table class="finance-table">
                         <thead>
                             <tr>
                                 <th>Fecha</th>
                                 <th>Inscripción</th>
-                                <th>Pagador</th>
                                 <th>Método</th>
                                 <th>Importe</th>
                                 <th>Estado</th>
@@ -227,7 +186,7 @@
                         </thead>
                         <tbody id="payment-history-rows">
                             <tr>
-                                <td colspan="6" class="empty-cell">Cargando cobros…</td>
+                                <td colspan="5" class="empty-cell">Cargando cobros…</td>
                             </tr>
                         </tbody>
                     </table>
@@ -382,21 +341,16 @@
                     No se admiten pagos parciales de una unidad.
                 </p>
 
+                <div class="allocation-tools">
+                    <span>Marca lo que ya está abonado:</span>
+                    <button id="select-all-pending" class="secondary-button" type="button">Marcar todo lo
+                        pendiente</button>
+                </div>
                 <div id="payment-allocation-fields" class="allocation-fields"></div>
 
                 <div class="payment-form-grid">
                     <label>
-                        Quién entrega el dinero
-                        <select id="payment-payer-type" required>
-                            <option value="player_1">Jugador 1</option>
-                            <option value="player_2">Jugador 2</option>
-                            <option value="pair">Pareja / pago conjunto</option>
-                            <option value="other">Acompañantes / otro</option>
-                        </select>
-                    </label>
-
-                    <label>
-                        Método de pago
+                        ¿Cómo se ha recibido el pago?
                         <select id="payment-method" required>
                             <option value="cash">Efectivo</option>
                             <option value="bank_transfer">Transferencia</option>
@@ -404,15 +358,9 @@
                             <option value="other">Otro</option>
                         </select>
                     </label>
-
-                    <label id="payer-label-wrap" hidden>
-                        Descripción del pagador (opcional)
-                        <input id="payment-payer-label" maxlength="120" placeholder="Ej. acompañantes">
-                    </label>
-
                     <label>
-                        Notas (opcional)
-                        <input id="payment-notes" maxlength="500" placeholder="Observaciones del cobro">
+                        Nota (opcional)
+                        <input id="payment-notes" maxlength="500" placeholder="Ej. cobrado en mesa de organización">
                     </label>
                 </div>
 
@@ -445,4 +393,5 @@
     </script>
     <script type="module" src="../js/admin/dashboard.js"></script>
 </body>
+
 </html>

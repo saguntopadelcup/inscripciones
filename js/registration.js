@@ -47,6 +47,48 @@ function renderIcons(root = document) {
 
 renderIcons();
 
+// La tarifa mostrada se calcula con la fecha de España peninsular.
+// La Edge Function aplica el cierre y el precio definitivo en el servidor.
+function getMadridDateKey() {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Madrid',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(new Date());
+
+    const values = Object.fromEntries(
+        parts
+            .filter((part) => part.type !== 'literal')
+            .map((part) => [part.type, part.value]),
+    );
+
+    return `${values.year}-${values.month}-${values.day}`;
+}
+
+function updateDisplayedPricing() {
+    const lateFeeStartsAt = '2027-01-19';
+    const registrationFee = getMadridDateKey() >= lateFeeStartsAt ? 30 : 28;
+
+    const eventPrice = document.querySelector('.event-facts span:last-child strong');
+    if (eventPrice) {
+        eventPrice.textContent = `${registrationFee} € / jugador`;
+    }
+
+    const paymentNote = document.querySelector('.payment-note');
+    if (paymentNote) {
+        paymentNote.textContent =
+            `La inscripción cuesta ${registrationFee} € por jugador` +
+            (registrationFee === 28
+                ? ' hasta el 18 de enero de 2027. Desde el 19 de enero, la tarifa será de 30 € por jugador.'
+                : '.') +
+            ' Se paga presencialmente en la mesa de organización. ' +
+            'La comida se abona aparte: 5 € por jugador y 8 € por acompañante.';
+    }
+}
+
+updateDisplayedPricing();
+
 function field(name) {
     return form.elements.namedItem(name);
 }
